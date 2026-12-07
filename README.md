@@ -48,4 +48,4 @@ opencode plugin add 'github:realamex/opencode-ue-pack#main::path:tui-plugins/lov
 
 `prompt-toolbar` and `grok-style-activities` target OpenCode **v2.4.x** and inspect internal Solid owner and OpenTUI layout state; if a future host update breaks that integration, they fall back gracefully to native controls and activity views.
 
-Detailed notes in `docs/` are maintained in Chinese only. We cannot maintain translations; feel free to use AI to translate them.
+Sorry—due to limited time and energy, I do not maintain multi-language translations for the other docs. All detailed documentation in [`docs/`](docs/) is written in Chinese; please use an AI tool to translate it as needed.
