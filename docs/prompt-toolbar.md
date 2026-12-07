@@ -37,20 +37,20 @@ opencode --version
     "presets": [
       {
         "id": "plan",
-        "label": "规划：Neon med + Neon med",
-        "plan": { "providerID": "openai", "modelID": "gemini-2.5-pro", "variant": "medium" },
-        "build": { "providerID": "openai", "modelID": "gemini-2.5-pro", "variant": "medium" }
+        "label": "规划：Gemini 2.5 Pro",
+        "plan": { "providerID": "google", "modelID": "gemini-2.5-pro" },
+        "build": { "providerID": "google", "modelID": "gemini-2.5-pro" }
       },
       {
         "id": "exec",
-        "label": "执行：Sol med + Sol low",
+        "label": "执行：GPT-5",
         "plan": { "providerID": "openai", "modelID": "gpt-5", "variant": "medium" },
         "build": { "providerID": "openai", "modelID": "gpt-5", "variant": "low" }
       },
       {
         "id": "general",
-        "label": "通用：Neon med + Sol low",
-        "plan": { "providerID": "openai", "modelID": "gemini-2.5-pro", "variant": "medium" },
+        "label": "通用：Gemini + GPT-5",
+        "plan": { "providerID": "google", "modelID": "gemini-2.5-pro" },
         "build": { "providerID": "openai", "modelID": "gpt-5", "variant": "low" }
       }
     ]
@@ -115,7 +115,7 @@ flowchart TB
     - **切换 agent 自动对齐**：在绑定了方案的会话（或 Home 页）中按 `Shift+Tab` 切换 `plan` ↔ `build` 时，自动切到该方案为目标 agent 配置的模型与思考档位，不受 `model.json` 的 `recent` 或全局 `variant` 干扰。
     - **自动退回自定义**：在会话或 Home 页手动修改模型或档位，只要与当前方案不匹配即自动取消方案选中（移除 `●`），后续切模式不再强行拉回；此操作**不清空 `lastPresetId`**。
     - **新会话继承与会话隔离**：通过 `context.storage.store("presets")` 持久化 `lastPresetId` 与 `bySession`（最多保留 200 条并在 `session.deleted` 时自动清理）。进入 Home 页时继承 `lastPresetId`，发出首条消息创建新会话后将当时的方案固化到 `bySession[newSessionID]`；直接 Resume 打开未记录的历史老会话一律视为自定义状态，不会误改其模型。
-    - **兼容 `session-spawn` 派生会话**：当未记录会话存在 `session.metadata["session-spawn"]` 时，首次初始化优先按其 `profile`（命中已配置 `presets` 或显式 `null`）写入 `bySession[sid]`，不受 5 秒新建窗口与 `lastPresetId` / `homeVisitPreset` 覆盖影响。
+    - **兼容 `session-comm` 派生会话**：当未记录会话存在 `session.metadata["session-spawn"]` 时，首次初始化优先按其 `profile`（命中已配置 `presets` 或显式 `null`）写入 `bySession[sid]`，不受 5 秒新建窗口与 `lastPresetId` / `homeVisitPreset` 覆盖影响。
 
 ```mermaid
 flowchart TD

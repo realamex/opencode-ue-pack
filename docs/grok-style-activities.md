@@ -48,7 +48,7 @@ flowchart LR
 
 - **Level 0（汇总头与透明透出）**：
   - **`replace` 模式**：默认展开至 Level 1（`defaultGroupExpand: "list"`，可改为 `"collapsed"`）。聚合头采用**诚实计数**，仅统计当前仍归属普通步骤的条目，不重复计入已透出条目；按桶汇总数量与状态——运行中显示进行时态并带尾缀 `…`（如 `Reading 2 files, Running 1 command…`），完成后显示过去时态并在编辑桶后补齐绿红 `+A -D` 行数统计。
-  - **单条与全透出特例**：普通步骤仅 1 条且处于**收起态**时，头行直接展示该条单行摘要，点击直达 Level 2（处于**默认展开态**时仍安静停留在 Level 1，不自动跳 Level 2）；普通步骤为 0 条（全透出组）时，根行仅保留右侧 `[原生]` 入口，不显示聚合摘要与折叠箭头。
+  - **单条与全透出特例**：普通步骤仅 1 条且处于**收起态**时，头行直接展示该条单行摘要，点击直达 Level 2（处于**默认展开态**时仍安静停留在 Level 1，不自动跳 Level 2）；普通步骤为 0 条（全透出组）时，根行仅保留右侧 `[Native]` 入口，不显示聚合摘要与折叠箭头。
   - **收起态透明透出（`replace` 模式）**：以下三类条目在 Level 0 收起态下依然直接显示在头行下方：
     1. 重点条目（`session-spawn`、`session-qa`、`cli.json` 规则及外部注册器，默认 `spotlight: true`）；
     2. 失败调用（`pinErrors: true` 默认开启）：`status === "error"` 的普通工具自动透出；
@@ -63,17 +63,17 @@ flowchart LR
 
 - **Level 2（单条结构化详情）**：
   - 点击条目后仅在**该行正下方**再缩进一层左竖线展开，其余条目保持 1 行不变。
-  - `[Copy]` 显示在**已展开标题行右端**（收起态或无正文条目隐藏）；详情区仅在存在元信息（如 `to` / `id` / `workdir`）或 `[Jump]` 时展示顶行，否则直接展示正文；`[原生]` 仅保留在根节点聚合头。
-  - 正文预览默认限高 12 行（`defaultMaxLines: 12`），超长时提供 `[展开全文]` / `[收起全文]`；设为 `0` 时不截断。
+  - `[Copy]` 显示在**已展开标题行右端**（收起态或无正文条目隐藏）；详情区仅在存在元信息（如 `to` / `id` / `workdir`）或 `[Jump]` 时展示顶行，否则直接展示正文；`[Native]` 仅保留在根节点聚合头。
+  - 正文预览默认限高 12 行（`defaultMaxLines: 12`），超长时提供 `[Show full text]` / `[Hide full text]`；设为 `0` 时不截断。
   - **内联 Diff 渲染（`Edit` / `Patch`）**：非 `streaming` 且单文件 `patch ≤ 64 KB` 时，展开 Level 2 直接内联展示单栏 `unified` 视图的原生风格 Diff（含行号、绿红行底色与语法高亮，普通变量与属性名保持默认前景色避免与删除行红底冲突；多文件逐文件附带短路径标题与绿红 `+A -D`）；超限或无 `patch` 时回落纯文本预览。
   - **代码与 Markdown 语法染色**：
     - 覆盖范围：代码文件预览（`Read` / `Write` 按文件扩展名识别语言，`Code` 展示源码时按 TypeScript）、`.md`/`.mdx` 文件，以及天然为 Markdown 的正文（`Thought`、`Spawn`、`Ask`/`Send`/`Answer`、`WebFetch`）；
     - 呈现规则：采用保留源码符号的轻量语法染色（不隐藏 `#` / `**` / `` ` `` 等标记符），按主题配色区分标题、加粗、斜体、行内代码、链接、引用、列表以及 Markdown 内嵌围栏代码块，并显式设置主文本前景色以兼容深浅主题；
     - `Read` 去壳：对带文件头与 `<line>: ` 行号前缀的 `Read` 输出，仅在预览渲染前剥离行号外壳（目录列表或无行号输出回落纯文本，`[Copy]` 保留原始正文），不额外嵌套行号栏；
-    - 限高与回落：仅在内容静态就绪（非 `streaming`，且 `Thought` 仅在完成后）且正文 `≤ 64 KB` 时启用语法染色，超限、流式输出中或未识别语言回落纯文本；在保留完整语法解析的前提下通过可视高度上限实现 `defaultMaxLines` 截断（不截断代码块围栏，切换 `[展开全文]` / `[收起全文]` 无需重算高亮）；隐藏或收起条目时释放高亮视图，上层聚合组收起后仍透出可见的条目保持原位。
+    - 限高与回落：仅在内容静态就绪（非 `streaming`，且 `Thought` 仅在完成后）且正文 `≤ 64 KB` 时启用语法染色，超限、流式输出中或未识别语言回落纯文本；在保留完整语法解析的前提下通过可视高度上限实现 `defaultMaxLines` 截断（不截断代码块围栏，切换 `[Show full text]` / `[Hide full text]` 无需重算高亮）；隐藏或收起条目时释放高亮视图，上层聚合组收起后仍透出可见的条目保持原位。
 
 ```text
-▾ Read 2 files, Edited 1 file +18 -4, 1 thought                 [原生]
+▾ Read 2 files, Edited 1 file +18 -4, 1 thought                 [Native]
 │ · Read tui-plugins/grok-style-activities/tui.tsx
 │ ◆ Spawn @专题分析：跨会话工具展示 · 深入排查替代模式 (plan · exec · …7f2a)
 │ ▾ Ask → @prompt-toolbar 规划与维护 · 确认二级展开形态 (24 lines)  [Copy]
@@ -116,11 +116,11 @@ flowchart LR
 | `glob` / `grep` | `Glob` / `Grep` | `tool`（`Running` / `Ran N tools`） | `"pattern" in 短路径` | `N matches` | 路径直接绑定**目标目录**超链接（不误链 pattern） |
 | `webfetch` / `websearch` | `Fetch` / `Search` | `tool` | `url` / `query` | `provider` | 正文展示返回文本（`webfetch` 默认按 Markdown 染色） |
 | `subagent` | `Subagent` | `tool` | `@任务描述`（可跳转会话链接） | `agent` | 回执含目标会话 ID 时激活点击跳转与 `[Jump]` |
-| `shell` | `Shell` | `command`（`Running` / `Ran N commands`） | `$ command` | `bg` 或 `N lines` | `workdir` 放详情顶行；后台运行提示用 `[原生]` 查看实时输出 |
+| `shell` | `Shell` | `command`（`Running` / `Ran N commands`） | `$ command` | `bg` 或 `N lines` | `workdir` 放详情顶行；后台运行提示用 `[Native]` 查看实时输出 |
 | `edit` / `patch` | `Edit` | `edit`（`Editing` / `Edited N files`） | 逗号分隔短路径 | `+A -D`（绿红） | Level 2 内联单栏 Diff（`≤ 64 KB`）；多文件标题带父目录超链接 |
 | `write` | `Write` | `edit` | 短路径 | `+A -D`（若有） | 不强制走 Diff，优先以写入源码按扩展名启用代码/Markdown 染色预览 |
 | `execute`（Code Mode） | `Code` | 展开嵌套 `toolCalls` 归入 `read`/`tool` | 工具名列表或代码首行 | `N calls` | 正文列嵌套调用摘要；无嵌套调用展示源码时按 TypeScript 染色 |
-| 含图片输出的工具 | 沿用原动词 | 沿用原桶 | 沿用原摘要 | 追加 `[N img]` | 正文末尾提示使用 `[原生]` 查看图片 |
+| 含图片输出的工具 | 沿用原动词 | 沿用原桶 | 沿用原摘要 | 追加 `[N img]` | 正文末尾提示使用 `[Native]` 查看图片 |
 | 其他未匹配工具 | 原工具名 | `tool` | 通用字段提取或前 3 个标量入参 | — | 正文展示输出文本 |
 
 > 短路径统一取最后两级路径片段（如 `grok-style-activities/tui.tsx`）。
@@ -149,7 +149,7 @@ flowchart LR
 
 | 模式 | 原生视图关系 | 展示范围 |
 | --- | --- | --- |
-| **`replace`（全量替代）** | 隐藏原生折叠摘要行，在活动组原位挂载插件容器并保持原滚动锚点稳定；保留并去重原生权限审批区；根行右端提供 `[原生]` 一键切回原生展开视图，收起原生视图后自动恢复 | 覆盖全部内置活动 + 已注册重点条目 |
+| **`replace`（全量替代）** | 隐藏原生折叠摘要行，在活动组原位挂载插件容器并保持原滚动锚点稳定；保留并去重原生权限审批区；根行右端提供 `[Native]` 一键切回原生展开视图，收起原生视图后自动恢复 | 覆盖全部内置活动 + 已注册重点条目 |
 | **`append`（共存，默认）** | 原生折叠行保持不动，插件容器紧贴其正下方；用户点开原生折叠组时自动隐藏插件容器，收起后恢复 | 仅展示已注册的重点条目，无匹配时不渲染任何内容 |
 
 ### 2. 提取优先级链路
@@ -214,12 +214,12 @@ extractor(toolPart, { sessionTitle(sessionID) }) -> CardItem | undefined
 ### 1. 显性降级契约
 - 当宿主会话上下文、活动组锚点或原生折叠摘要行缺失/结构不符，或运行期渲染抛出异常时，插件必须立即：
   1. 停止接管并恢复所有已隐藏的原生折叠摘要行；
-  2. 在输入框上方（`session.composer.top`）展示可点击的错误提示条：`[!Activities Ver Err!] 宿主适配失败（已回退原生视图，点击查看详情）` 及 `[×]` 关闭按钮；
+  2. 在输入框上方（`session.composer.top`）展示可点击的错误提示条：`[!Activities Ver Err!] Host compatibility error (native view restored; click for details)` 及 `[×]` 关闭按钮；
   3. 点击提示条弹出包含当前 OpenCode 版本、渠道与错误详情的告警弹窗，不影响正常对话。
 
 ### 2. 回归核对清单
-1. **挂载与权限去重**：`replace` 模式下原生摘要行被平稳替代、滚动位置稳定；等待权限审批的卡片正常显示且不与清单重复；点击 `[原生]` 无视口跳动，收起原生视图后切回插件视图。
-2. **默认展开与聚合头**：`defaultGroupExpand: "list"` 下默认展开至 Level 1，单条普通步骤不误跳 Level 2；收起态下聚合头仅统计折叠中的普通步骤（含进行时态与绿红 `+A -D`），单条普通步骤点击头行直达 Level 2，全透出组仅保留 `[原生]`；`pinErrors` 与 `pinMutating` 透出正常。
+1. **挂载与权限去重**：`replace` 模式下原生摘要行被平稳替代、滚动位置稳定；等待权限审批的卡片正常显示且不与清单重复；点击 `[Native]` 无视口跳动，收起原生视图后切回插件视图。
+2. **默认展开与聚合头**：`defaultGroupExpand: "list"` 下默认展开至 Level 1，单条普通步骤不误跳 Level 2；收起态下聚合头仅统计折叠中的普通步骤（含进行时态与绿红 `+A -D`），单条普通步骤点击头行直达 Level 2，全透出组仅保留 `[Native]`；`pinErrors` 与 `pinMutating` 透出正常。
 3. **动态更新与状态保持**：同轮调用从 `0 → 1 → N` 增量更新，四阶段状态过渡自然，不重置人工展开态；展开/收起 Level 0 按严格时间序排布且不丢失子项展开态。
 4. **交互与链接**：拖选复制正文不误触折叠；`@<标题>` 会话链接就绪后带下划线且左键直跳目标 Tab；文件路径按住 `Cmd` 悬停显示原生下划线、`Cmd+点击` 打开对应目录（文件进父目录，`Glob`/`Grep` 进目标目录）；展开态标题行右端 `[Copy]` 复制净正文并弹提示，Level 2 `[Jump]` 正常跳转。
 5. **内联 Diff、语法染色与联动**：`Edit` / `Patch`（`patch ≤ 64 KB`）在 Level 2 渲染单栏 Diff（多文件带路径头与绿红 `+A -D`），收起上层 Level 0 时组内已展开的 Diff 自动收起；`Read`（去行号壳）/ `Write` / `Code` 与 Markdown 正文（`.md`、`Thought` 完成后、`Spawn`、`Ask`/`Send`/`Answer`、`WebFetch`）在 `≤ 64 KB` 时按源码语法染色（含 Markdown 内嵌代码块），超限或流式生成中回落纯文本，深浅主题均可读；`maxLines: 0` 可真全展开不截断。
