@@ -1,0 +1,38 @@
+{
+  "plugins": [
+    {
+      "package": "./tui-plugins/prompt-toolbar",
+      "options": {
+        "presets": [
+          {
+            "id": "general",
+            "label": "General",
+            "plan": {
+              "providerID": "google",
+              "modelID": "gemini-2.5-pro"
+            },
+            "build": {
+              "providerID": "openai",
+              "modelID": "gpt-5"
+            }
+          }
+        ]
+      }
+    },
+    "-opencode.merman",
+    "./tui-plugins/lovely-mermaid",
+    "-opencode.prompt.footer",
+    {
+      "package": "./tui-plugins/grok-style-activities",
+      "options": {
+        "mode": "replace",
+        "adapters": {
+          "session-comm": {
+            "enabled": true,
+            "defaultDetail": "collapsed"
+          }
+        }
+      }
+    }
+  ]
+}
