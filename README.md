@@ -31,7 +31,7 @@ On a blank new tab (before starting a session), the `[Copy]` button automaticall
 ## Included Plugins & Features
 
 - **`prompt-toolbar`**: Prompt footer toolbar with `[Models]`, Favorites / Effort / Presets popup, `[Resume]` / `[Copy]`, `[Commands]`, `[SideBar]`, live waiting timer, context-window progress bar, session cost, and top Goal bar (`pause` / `resume` / `clear`).
-- **`grok-style-activities`**: Grok-style compact tool activity cards replacing or appending to native groups, with inline syntax-highlighted code previews, unified file diffs, clickable file links, session jump links, and built-in adapters for `opencode-session-comm` (`spawn_session` / `ask` / `send` / `answer`).
+- **`grok-style-activities`**: Grok-style compact tool activity cards replacing or appending to native groups, with inline syntax-highlighted code previews, unified file diffs, turn-level workspace snapshot diff tracking for shell/external edits, clickable file links, session jump links, and built-in adapters for `opencode-session-comm` (`spawn_session` / `ask` / `send` / `answer`).
 - **`lovely-mermaid`**: Terminal ASCII/Unicode Mermaid diagram renderer with horizontal drag-scrolling and `[Copy Diagram]` / `[Copy Source]` buttons, powered by the external [lovely-mermaid](https://github.com/xl0/lovely-mermaid) package (Apache-2.0).
 
 ## Installation

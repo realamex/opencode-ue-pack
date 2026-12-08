@@ -148,11 +148,11 @@ flowchart LR
 - **路径发现（Step 级）**：读取每条助手消息落定后的 `snapshot.files`（`SessionMessageAssistant.snapshot?: { start?, end?, files? }`），与同轮内置 `edit` / `write` / `patch` 已记录的 `metadata.files` 按规范化相对路径比对，识别未经过内置编辑工具的工作区变动。
 - **净 Diff 拉取与缓存（User Turn 级）**：仅当本轮（User Turn）结束且检测到存在未归因 `snapshot.files`（或同轮同时存在 `shell` 调用与内置编辑叠加）时，自动调用一次 `context.client.session.diff({ sessionID, from: userMsgID, to: userMsgID })` 并按轮次缓存；纯只读轮次不发起请求。
 - **Level 1 归总与 Level 0 去重**：
-  - 所有未由内置编辑工具覆盖的变更文件，统一归总在本轮最后一个活动组末尾生成 **1 条** `Changed` 补录条目，展示短路径列表、整轮净 `+A -D` 与 `workspace` 标识，Level 2 支持内联多文件单栏 Diff；
-  - Level 0 聚合头的 `Edited N files +A -D` 将内置编辑与补录结果按路径去重合并；若同一文件在本轮内既被内置编辑工具修改又被 `shell` 追加修改，总变化量以整轮 `session.diff` 净值为准，避免重复计数或漏计。
+  - 所有未由内置编辑工具覆盖的变更文件，统一归总在本轮最后一个活动组末尾生成 **1 条** `Changed` 补录条目，展示短路径列表、整轮净 `+A -D` 与 `workspace` 标识；Level 2 按单文件 UTF-8 字节数（`≤ 64 KB`）支持内联多文件单栏 Diff 与超限文件纯文本混合回退；
+  - Level 0 聚合头的 `Edited N files +A -D` 将内置编辑与补录结果按路径去重合并：同一轮跨多个活动组时，每条规范化路径的净变化量仅计入该路径最后一张普通编辑卡所在的组（未归因路径随最后一组的 `Changed`，排除透出卡），卡片明细保持原组与原统计；路径在整轮净 Diff 中抵消消失且有快照证据时不计净条数；若某组编辑路径均已归属后续组且无剩余桶，聚合头回落中性文案 `Activities`（单条收起态沿用直达 Level 2 特例，全透出组仅保留 `[Native]`）。
 - **明确边界与平滑降级**：
   - 归因粒度为 Step / Turn 级，不强行将改动挂到具体某一条 `shell` 命令；同轮期间用户或外部编辑器的并发保存会一并进入整轮快照；
-  - 非 Git 仓库（`snapshot === undefined`）、`.gitignore` 忽略文件、`> 2 MiB` 未追踪文件、工作区外路径、嵌套 `.git` 子模块内容以及回合结束后才落盘的后台 Shell 进程均属于宿主快照盲区，缺失时平滑降级为仅展示内置工具统计，不报错。
+  - 仅覆盖会话当前 `Location` 所属 Git 工作树；非 Git 仓库（含非 Git 会话通过 `workdir` 跨入 Git 子目录，`snapshot === undefined`）、`.gitignore` 忽略文件、`> 2 MiB` 未追踪文件、工作区外路径、嵌套 `.git` 子模块内容以及回合结束后才落盘的后台 Shell 进程均属于宿主快照盲区，缺失时平滑降级为仅展示内置工具统计，不报错。
 
 ---
 
@@ -183,7 +183,7 @@ extractor(toolPart, { sessionTitle(sessionID) }) -> CardItem | undefined
     callID, status, bucket, verb, subject
     可选: targetLabel, meta, details, body, error, jumpTo,
           defaultDetail, maxLines, spotlight, mutating,
-          diffStats, diffs[], links[], syntaxPreview, counts[]
+          diffStats, diffs[], diffFallback, links[], syntaxPreview, counts[]
 ```
 
 ---
