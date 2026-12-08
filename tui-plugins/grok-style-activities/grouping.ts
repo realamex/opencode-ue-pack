@@ -1,7 +1,7 @@
 import type { ActivityEntry, TranscriptMessage } from "./types"
 
 type Pending = { id: string; type: string; delivery?: string }
-type Activity = { entries: ActivityEntry[]; id: string }
+type Activity = { entries: ActivityEntry[]; id: string; userID?: string }
 
 interface Projection {
   messages: readonly TranscriptMessage[]
@@ -11,6 +11,7 @@ interface Projection {
   verbosity?: string
   turnUsage: boolean
   pendingToolIDs?: ReadonlySet<string>
+  turnByMessage?: ReadonlyMap<string, string>
 }
 
 function instructionPaths(message: TranscriptMessage): string[] {
@@ -20,7 +21,7 @@ function instructionPaths(message: TranscriptMessage): string[] {
 }
 
 // Project only the entries that affect top-level activity boundaries and nE's first anchor.
-export function activityGroups({ messages, pending, inputIDs, revertID, verbosity = "low", turnUsage, pendingToolIDs }: Projection): Activity[] {
+export function activityGroups({ messages, pending, inputIDs, revertID, verbosity = "low", turnUsage, pendingToolIDs, turnByMessage }: Projection): Activity[] {
   if (verbosity !== "low") return []
   const queued = new Set(pending.filter((item) => item.type === "user" && item.delivery === "queue").map((item) => item.id))
   const visible = messages.filter((message) => !queued.has(message.id) && (!revertID || message.id < revertID))
@@ -35,7 +36,7 @@ export function activityGroups({ messages, pending, inputIDs, revertID, verbosit
   let hasTurnUsage = false
   const begin = (messageID: string, partID: string) => {
     if (!current) {
-      current = { id: JSON.stringify([messageID, partID, "activity", 0]), entries: [] }
+      current = { id: JSON.stringify([messageID, partID, "activity", 0]), entries: [], userID: turnByMessage?.get(messageID) }
       groups.push(current)
     }
     return current

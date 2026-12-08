@@ -1,5 +1,5 @@
 import { errorText, extractLeadLine, scrubSingleLine, sessionID } from "../sanitize"
-import { record, string, type ActivityEntry, type CardItem, type ToolPart } from "../types"
+import { record, string, type ActivityEntry, type CardItem, type EditFile, type ToolPart } from "../types"
 import { defaultSubjectFields } from "./generic"
 
 const mutatingTools = new Set(["shell", "edit", "write", "patch"])
@@ -8,6 +8,18 @@ const number = (value: unknown) => typeof value === "number" && Number.isFinite(
 const list = (value: unknown): unknown[] => Array.isArray(value) ? value : []
 const shortPath = (path: string) => path.split(/[\\/]/).filter(Boolean).slice(-2).join("/") || path
 const join = (parts: (string | undefined)[]) => parts.filter(Boolean).join("\n\n") || undefined
+
+export function editFiles(part: ToolPart): EditFile[] {
+  if (part.state.status === "streaming") return []
+  const files = list(record(part.state.metadata)?.files).flatMap((value) => {
+    const file = record(value)
+    const path = string(file?.filePath ?? file?.file ?? file?.relativePath)
+    return path ? [{ path, added: number(file?.additions), removed: number(file?.deletions) }] : []
+  })
+  if (files.length || part.name.toLowerCase() !== "write" || part.state.status !== "completed") return files
+  const path = string(record(part.state.input)?.path)
+  return path ? [{ path }] : []
+}
 
 export function builtinActivity(entry: Exclude<ActivityEntry, { type: "tool" }>, maxLines: number): CardItem | undefined {
   if (entry.type === "instruction") return {
@@ -165,4 +177,19 @@ export function builtinTool(part: ToolPart, maxLines: number): CardItem {
   }
   if (status === "streaming") card.subject = "Preparing…"
   return card
+}
+
+export function changedActivity(id: string, files: readonly { path: string; linkPath: string; patch: string; added: number; removed: number }[], maxLines: number): CardItem {
+  const added = files.reduce((sum, file) => sum + file.added, 0)
+  const removed = files.reduce((sum, file) => sum + file.removed, 0)
+  const links = files.map(({ path, linkPath }) => ({ label: shortPath(path), path: linkPath }))
+  const diffs = files.filter(({ patch }) => patch && Buffer.byteLength(patch) <= 65536)
+  const text = ({ path, patch, added, removed }: typeof files[number]) => `${path} (+${added} -${removed})${patch ? `\n${patch}` : ""}`
+  const fallback = files.filter((file) => !diffs.includes(file))
+  return {
+    callID: `workspace:${id}`, status: "completed", bucket: "edit", verb: "Changed", maxLines, defaultDetail: "collapsed",
+    subject: links.map(({ label }) => label).join(", "), links, meta: `+${added} -${removed} · workspace`,
+    diffStats: { added, removed }, diffs,
+    body: files.map(text).join("\n\n"), diffFallback: fallback.length ? fallback.map(text).join("\n\n") : undefined,
+  }
 }

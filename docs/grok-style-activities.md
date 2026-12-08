@@ -47,7 +47,7 @@ flowchart LR
 ### 1. 三层结构
 
 - **Level 0（汇总头与透明透出）**：
-  - **`replace` 模式**：默认展开至 Level 1（`defaultGroupExpand: "list"`，可改为 `"collapsed"`）。聚合头采用**诚实计数**，仅统计当前仍归属普通步骤的条目，不重复计入已透出条目；按桶汇总数量与状态——运行中显示进行时态并带尾缀 `…`（如 `Reading 2 files, Running 1 command…`），完成后显示过去时态并在编辑桶后补齐绿红 `+A -D` 行数统计。
+  - **`replace` 模式**：默认展开至 Level 1（`defaultGroupExpand: "list"`，可改为 `"collapsed"`）。聚合头采用**诚实计数**，仅统计当前仍归属普通步骤的条目，不重复计入已透出条目；按桶汇总数量与状态——运行中显示进行时态并带尾缀 `…`（如 `Reading 2 files, Running 1 command…`），完成后显示过去时态并在编辑桶后补齐绿红 `+A -D` 行数统计。当本轮存在工作区快照补录（如 Shell 写入文件）时，编辑桶的文件数与 `+A -D` 按路径与内置编辑去重合并，并以整轮净变化量为准。
   - **单条与全透出特例**：普通步骤仅 1 条且处于**收起态**时，头行直接展示该条单行摘要，点击直达 Level 2（处于**默认展开态**时仍安静停留在 Level 1，不自动跳 Level 2）；普通步骤为 0 条（全透出组）时，根行仅保留右侧 `[Native]` 入口，不显示聚合摘要与折叠箭头。
   - **收起态透明透出（`replace` 模式）**：以下三类条目在 Level 0 收起态下依然直接显示在头行下方：
     1. 重点条目（`session-spawn`、`session-qa`、`cli.json` 规则及外部注册器，默认 `spotlight: true`）；
@@ -65,7 +65,7 @@ flowchart LR
   - 点击条目后仅在**该行正下方**再缩进一层左竖线展开，其余条目保持 1 行不变。
   - `[Copy]` 显示在**已展开标题行右端**（收起态或无正文条目隐藏）；详情区仅在存在元信息（如 `to` / `id` / `workdir`）或 `[Jump]` 时展示顶行，否则直接展示正文；`[Native]` 仅保留在根节点聚合头。
   - 正文预览默认限高 12 行（`defaultMaxLines: 12`），超长时提供 `[Show full text]` / `[Hide full text]`；设为 `0` 时不截断。
-  - **内联 Diff 渲染（`Edit` / `Patch`）**：非 `streaming` 且单文件 `patch ≤ 64 KB` 时，展开 Level 2 直接内联展示单栏 `unified` 视图的原生风格 Diff（含行号、绿红行底色与语法高亮，普通变量与属性名保持默认前景色避免与删除行红底冲突；多文件逐文件附带短路径标题与绿红 `+A -D`）；超限或无 `patch` 时回落纯文本预览。
+  - **内联 Diff 渲染（`Edit` / `Patch` / `Changed`）**：非 `streaming` 且单文件 `patch ≤ 64 KB` 时，展开 Level 2 直接内联展示单栏 `unified` 视图的原生风格 Diff（含行号、绿红行底色与语法高亮，普通变量与属性名保持默认前景色避免与删除行红底冲突；多文件逐文件附带短路径标题与绿红 `+A -D`）；超限或无 `patch` 时回落纯文本预览。
   - **代码与 Markdown 语法染色**：
     - 覆盖范围：代码文件预览（`Read` / `Write` 按文件扩展名识别语言，`Code` 展示源码时按 TypeScript）、`.md`/`.mdx` 文件，以及天然为 Markdown 的正文（`Thought`、`Spawn`、`Ask`/`Send`/`Answer`、`WebFetch`）；
     - 呈现规则：采用保留源码符号的轻量语法染色（不隐藏 `#` / `**` / `` ` `` 等标记符），按主题配色区分标题、加粗、斜体、行内代码、链接、引用、列表以及 Markdown 内嵌围栏代码块，并显式设置主文本前景色以兼容深浅主题；
@@ -116,9 +116,10 @@ flowchart LR
 | `glob` / `grep` | `Glob` / `Grep` | `tool`（`Running` / `Ran N tools`） | `"pattern" in 短路径` | `N matches` | 路径直接绑定**目标目录**超链接（不误链 pattern） |
 | `webfetch` / `websearch` | `Fetch` / `Search` | `tool` | `url` / `query` | `provider` | 正文展示返回文本（`webfetch` 默认按 Markdown 染色） |
 | `subagent` | `Subagent` | `tool` | `@任务描述`（可跳转会话链接） | `agent` | 回执含目标会话 ID 时激活点击跳转与 `[Jump]` |
-| `shell` | `Shell` | `command`（`Running` / `Ran N commands`） | `$ command` | `bg` 或 `N lines` | `workdir` 放详情顶行；后台运行提示用 `[Native]` 查看实时输出 |
+| `shell` | `Shell` | `command`（`Running` / `Ran N commands`） | `$ command` | `bg` 或 `N lines` | `workdir` 放详情顶行；后台运行提示用 `[Native]` 查看实时输出；不解析命令关键词猜改动，其工作区变更由下方快照补录按轮归总 |
 | `edit` / `patch` | `Edit` | `edit`（`Editing` / `Edited N files`） | 逗号分隔短路径 | `+A -D`（绿红） | Level 2 内联单栏 Diff（`≤ 64 KB`）；多文件标题带父目录超链接 |
 | `write` | `Write` | `edit` | 短路径 | `+A -D`（若有） | 不强制走 Diff，优先以写入源码按扩展名启用代码/Markdown 染色预览 |
+| 工作区快照补录（`snapshot` / `session.diff`） | `Changed` | `edit`（按路径去重并入 `Edited N files +A -D`） | 逗号分隔短路径 | `+A -D`（绿红）· `workspace` | 存在未归因 `snapshot.files` 时归总在本轮最后一个活动组末尾展示 1 条；Level 2 内联多文件单栏 Diff（`≤ 64 KB`），标题带父目录超链接 |
 | `execute`（Code Mode） | `Code` | 展开嵌套 `toolCalls` 归入 `read`/`tool` | 工具名列表或代码首行 | `N calls` | 正文列嵌套调用摘要；无嵌套调用展示源码时按 TypeScript 染色 |
 | 含图片输出的工具 | 沿用原动词 | 沿用原桶 | 沿用原摘要 | 追加 `[N img]` | 正文末尾提示使用 `[Native]` 查看图片 |
 | 其他未匹配工具 | 原工具名 | `tool` | 通用字段提取或前 3 个标量入参 | — | 正文展示输出文本 |
@@ -136,10 +137,22 @@ flowchart LR
 ### 3. 会话链接与文件路径超链接
 - **目标会话链接**：涉及 `spawn_session`、`ask`/`send`/`answer`、`subagent` 时，以 `@<标题>` + 链接主题色呈现；回执就绪可跳转时带下划线，左键单击直接切换目标会话 Tab（不触发展开）；本地未缓存标题时静默拉取一次。
 - **OSC 8 目录超链接**：
-  - 文件类工具（`Read` / `Edit` / `Write` / `Rules` 及多文件 Diff 标题）链接至**父目录** `file://<parentDir>/`；目录类工具（`Glob` / `Grep`）直接链接至**目标目录** `file://<dir>/`；
+  - 文件类工具（`Read` / `Edit` / `Write` / `Changed` / `Rules` 及多文件 Diff 标题）链接至**父目录** `file://<parentDir>/`；目录类工具（`Glob` / `Grep`）直接链接至**目标目录** `file://<dir>/`；
   - 相对路径基于当前会话工作目录解析，末尾始终带 `/`；
   - 平时无下划线，按住 `Cmd` 悬停显示终端原生下划线，`Cmd+点击` 直接用系统文件管理器打开目录且不误触 TUI 展开；
   - 从摘要末尾倒序匹配短路径片段，避免误链 `Glob`/`Grep` 的匹配模式；已被宽度截断的残缺路径跳过不挂链接。
+
+### 4. 工作区快照补录与去重规则（Shell / 外部写入）
+为可靠记录代理通过 `shell`（如 `/usr/bin/patch`、重定向 `>`、脚本生成器等）写入的文件变更，插件不解析命令关键词，也不另起文件系统监听或服务端 Hook，而是直接复用 OpenCode V2 宿主自带的独立影子 Git 快照：
+
+- **路径发现（Step 级）**：读取每条助手消息落定后的 `snapshot.files`（`SessionMessageAssistant.snapshot?: { start?, end?, files? }`），与同轮内置 `edit` / `write` / `patch` 已记录的 `metadata.files` 按规范化相对路径比对，识别未经过内置编辑工具的工作区变动。
+- **净 Diff 拉取与缓存（User Turn 级）**：仅当本轮（User Turn）结束且检测到存在未归因 `snapshot.files`（或同轮同时存在 `shell` 调用与内置编辑叠加）时，自动调用一次 `context.client.session.diff({ sessionID, from: userMsgID, to: userMsgID })` 并按轮次缓存；纯只读轮次不发起请求。
+- **Level 1 归总与 Level 0 去重**：
+  - 所有未由内置编辑工具覆盖的变更文件，统一归总在本轮最后一个活动组末尾生成 **1 条** `Changed` 补录条目，展示短路径列表、整轮净 `+A -D` 与 `workspace` 标识，Level 2 支持内联多文件单栏 Diff；
+  - Level 0 聚合头的 `Edited N files +A -D` 将内置编辑与补录结果按路径去重合并；若同一文件在本轮内既被内置编辑工具修改又被 `shell` 追加修改，总变化量以整轮 `session.diff` 净值为准，避免重复计数或漏计。
+- **明确边界与平滑降级**：
+  - 归因粒度为 Step / Turn 级，不强行将改动挂到具体某一条 `shell` 命令；同轮期间用户或外部编辑器的并发保存会一并进入整轮快照；
+  - 非 Git 仓库（`snapshot === undefined`）、`.gitignore` 忽略文件、`> 2 MiB` 未追踪文件、工作区外路径、嵌套 `.git` 子模块内容以及回合结束后才落盘的后台 Shell 进程均属于宿主快照盲区，缺失时平滑降级为仅展示内置工具统计，不报错。
 
 ---
 
@@ -224,11 +237,17 @@ extractor(toolPart, { sessionTitle(sessionID) }) -> CardItem | undefined
 4. **交互与链接**：拖选复制正文不误触折叠；`@<标题>` 会话链接就绪后带下划线且左键直跳目标 Tab；文件路径按住 `Cmd` 悬停显示原生下划线、`Cmd+点击` 打开对应目录（文件进父目录，`Glob`/`Grep` 进目标目录）；展开态标题行右端 `[Copy]` 复制净正文并弹提示，Level 2 `[Jump]` 正常跳转。
 5. **内联 Diff、语法染色与联动**：`Edit` / `Patch`（`patch ≤ 64 KB`）在 Level 2 渲染单栏 Diff（多文件带路径头与绿红 `+A -D`），收起上层 Level 0 时组内已展开的 Diff 自动收起；`Read`（去行号壳）/ `Write` / `Code` 与 Markdown 正文（`.md`、`Thought` 完成后、`Spawn`、`Ask`/`Send`/`Answer`、`WebFetch`）在 `≤ 64 KB` 时按源码语法染色（含 Markdown 内嵌代码块），超限或流式生成中回落纯文本，深浅主题均可读；`maxLines: 0` 可真全展开不截断。
 6. **兼容与降级**：`append` 模式下原生折叠组展开时插件容器自动隐藏、收起恢复；`cli.json` 新增规则无需改代码即可生效；模拟宿主适配异常时自动恢复原生视图并显示可点击的 `[!Activities Ver Err!]`。
+7. **工作区快照补录与去重**：通过 Python 生成 diff + `/usr/bin/patch`、Shell 重定向或脚本生成器写入文件时，本轮结束自动拉取一次 `session.diff`，在最后一个活动组末尾展示 1 条 `Changed` 补录条目（支持 Level 2 内联 Diff）并计入聚合头 `Edited N files +A -D`；同轮内 `edit` 与 `shell` 连续修改同一文件时不重复计数；脏工作区（含未提交与已暂存改动）不受污染；后台 Shell 或用户并发编辑不误归因到单条命令；非 Git 目录、`.gitignore` 文件、`> 2 MiB` 未追踪文件及纯只读轮次下零报错且平滑降级。
 
-### 3. OpenCode V2.4.3 宿主适配注记（非规范正文）
-- 当前公开 API 尚未提供消息流内 slot；在 OpenCode V2.4.3 中，活动组锚点位于会话上下文的 `anchors`（原内部符号 `qL.anchors`），每个锚点容器（`qoBox`）首子节点为原生折叠摘要行（`Qv`，带固定 3 列左内边距），其后为权限审批卡片（`Sl`）。
+### 3. OpenCode V2 宿主适配注记（非规范正文）
+- 当前公开 API 尚未提供消息流内 slot；在 OpenCode V2.4.3+ 中，活动组锚点位于会话上下文的 `anchors`（原内部符号 `qL.anchors`），每个锚点容器（`qoBox`）首子节点为原生折叠摘要行（`Qv`，带固定 3 列左内边距），其后为权限审批卡片（`Sl`）。
 - `replace` 模式将插件容器挂在锚点容器末尾以保持锚点高度非零（确保滚动定位稳定），仅切换首子节点的可见性来隐藏/恢复原生摘要行。
-- 语法高亮适配注记：V2.4.3 内置 Tree-sitter 语言名使用 `csharp`（非 `c_sharp`）、`typescriptreact`、`javascript`、`markdown`（支持 `markdown_inline` 与围栏代码块注入）；使用 `CodeRenderable` 时需显式设 `conceal: false`、`streaming: false`、`drawUnstyledText: true` 与 `fg: theme.text.base`，通过完整原文 + `maxHeight` 配合 `TextBufferView` 测量折行实现限行截断，中文 Markdown 走 `wrapMode: "char"` 规避多字节断行问题，且不套用 `LineNumberRenderable`。
+- 语法高亮适配注记：V2.4.3+ 内置 Tree-sitter 语言名使用 `csharp`（非 `c_sharp`）、`typescriptreact`、`javascript`、`markdown`（支持 `markdown_inline` 与围栏代码块注入）；使用 `CodeRenderable` 时需显式设 `conceal: false`、`streaming: false`、`drawUnstyledText: true` 与 `fg: theme.text.base`，通过完整原文 + `maxHeight` 配合 `TextBufferView` 测量折行实现限行截断，中文 Markdown 走 `wrapMode: "char"` 规避多字节断行问题，且不套用 `LineNumberRenderable`。
+- 快照契约适配注记（已核对至 V2.4.5）：
+  - V2 `shell` 工具 `metadata` 不含 `files`；每条 `SessionMessageAssistant` 的 `snapshot`（`{ start?, end?, files? }`）为 Step 级独立影子 Git 快照，仅在 Git 仓库下可用且遵循 `.gitignore` 与 2 MiB 未追踪单文件上限；公开 `context.client.session.diff` 硬校验 `from`/`to` 必须为 `user` 消息 ID（User Turn 级），暂无按任意 `SnapshotID` 查询单步 Diff 的公开 RPC（后续可跟踪上游 `anomalyco/opencode#44511` 的 mutation epochs 演进）。
+  - Solid 实时缓存缺口：服务端会将 `step.ended`/`step.failed` 的 `files` 写入持久化消息，但客户端实时缓存（`packages/client/src/solid/data.ts`）仅补 `ended` 的 `end`、缺 `files` 且未补 `failed` 的 `end`；插件需在 `setup` 中通过公开 `context.data.on` 订阅 `session.step.ended` / `session.step.failed`，按 `sessionID + assistantMessageID` 缓存并与历史消息 `snapshot` 合并投影，以保持纯只读轮次零额外请求。
+  - 轮次边界：`session/diff.ts` 在存在 `idle` marker 的会话中以相邻 `idle` 分轮（忙时送达的 steer `user` 仍属同一轮），应以本轮首个已投递 `user` ID 为 canonical key、到 `idle` 时拉取；无 marker 的旧历史按下一条 `user` 分界，不以 `assistant.finish` 判定轮次结束。
+  - 路径归因与坐标归一化：`write` 成功回执仅含 `output`，按成功 `write` 的 `input.path` 归因，`edit`/`patch` 优先取 `metadata.files`；快照路径相对 Git 工作树根，而内置工具路径可能相对有效 `cwd`，须统一到同一基准坐标后再做路径去重与差集比较。
 
 ### 4. 参考实现
 - [`xai-org/grok-build`](https://github.com/xai-org/grok-build)：`scrollback/state/groups.rs`、`verb_group.rs`、`blocks/tool/sent_message.rs`、`blocks/tool/other.rs`。

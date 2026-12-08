@@ -24,6 +24,7 @@ import { activityGroups } from "./grouping"
 import { createExtractor, parseOptions, sharedRegistry } from "./registry"
 import { displayBody, scrubSingleLine, truncateWidth } from "./sanitize"
 import type { CardItem, PluginOptions } from "./types"
+import { needsWorkspaceDiff, supplementWorkspace, workspaceTurns, type Snapshot, type WorkspaceResult, type WorkspaceTurn } from "./workspace"
 
 type Context = Plugin.Context
 type DiffWrap = "word" | "char" | "none"
@@ -219,7 +220,8 @@ function updateDetail(context: Context, detail: DetailView, item: CardItem, widt
   const maxLines = showAll || item.maxLines === 0 ? Infinity : item.maxLines
   const code = inlineDiff ? undefined : views.showCode(detail, item, width, wrapMode, maxLines)
   if (inlineDiff) views.hideCode(detail)
-  const body = !inlineDiff && !code && item.body ? preview(item.body, width, maxLines) : undefined
+  const plain = inlineDiff ? item.diffFallback : item.body
+  const body = !code && plain ? preview(plain, width, maxLines) : undefined
   detail.text.visible = Boolean(body)
   detail.text.content = body?.text ?? ""
   detail.text.fg = theme.text.base
@@ -375,11 +377,12 @@ function createDetailViews(context: Context) {
   const show = (detail: DetailView, item: CardItem, width: number, wrapMode: DiffWrap, directory?: string) => {
     const files = item.diffs
     let view = views.get(detail)
-    if (item.status === "streaming" || !files?.length || files.some(({ patch }) => patch.length > 65536)) {
+    if (item.status === "streaming" || !files?.length || files.some(({ patch }) => Buffer.byteLength(patch) > 65536)) {
       view?.box.destroyRecursively()
       return false
     }
-    if (!view || view.wrapMode !== wrapMode || !sameDiffs(view.files, files)) {
+    const showTitles = files.length > 1 || Boolean(item.diffFallback)
+    if (!view || view.wrapMode !== wrapMode || Boolean(view.titles.length) !== showTitles || !sameDiffs(view.files, files)) {
       view?.box.destroyRecursively()
       const { renderer, theme } = context
       const syntaxStyle = getSyntax()
@@ -391,7 +394,7 @@ function createDetailViews(context: Context) {
       views.set(detail, view)
       try {
         for (const file of files) {
-          if (files.length > 1) {
+          if (showTitles) {
             const title = new TextRenderable(renderer, { fg: theme.text.muted, height: 1, wrapMode: "none", selectable: true })
             titles.push(title)
             box.add(title)
@@ -592,17 +595,22 @@ const countLabels: Record<string, [string, string, string]> = {
   thought: ["Thinking", "", "thought"], instruction: ["Loading", "", "instruction"], tool: ["Running", "Ran", "tool"],
 }
 
-function aggregate(items: readonly CardItem[]) {
+type EditSummaries = ReturnType<typeof supplementWorkspace>
+
+function aggregate(items: readonly CardItem[], edits: EditSummaries) {
   const buckets = new Map<string, { count: number; active: boolean; added: number; removed: number; hasDiff: boolean }>()
   for (const item of items) {
     for (const { bucket, count, active } of item.counts ?? [{ bucket: item.bucket, count: 1, active: item.status === "running" || item.status === "streaming" }]) {
+      const edit = bucket === "edit" ? edits.get(item) : undefined
+      if (edit?.count === 0) continue
       const value = buckets.get(bucket) ?? { count: 0, active: false, added: 0, removed: 0, hasDiff: false }
-      value.count += count
-      value.active ||= active
-      if (bucket === "edit" && item.diffStats) {
+      value.count += edit?.count ?? count
+      value.active ||= edit?.active ?? active
+      const stats = edit ? (edit.hasDiff ? edit : undefined) : item.diffStats
+      if (bucket === "edit" && stats) {
         value.hasDiff = true
-        value.added += item.diffStats.added
-        value.removed += item.diffStats.removed
+        value.added += stats.added
+        value.removed += stats.removed
       }
       buckets.set(bucket, value)
     }
@@ -620,6 +628,7 @@ function updateGroup(
   context: Context, clipboard: ClipboardService, group: GroupView, items: readonly CardItem[], width: number,
   interaction: Interaction, groupOpen: boolean, change: () => void, options: PluginOptions,
   detailViews: ReturnType<typeof createDetailViews>, wrapMode: DiffWrap,
+  edits: EditSummaries,
 ) {
   const replace = options.mode === "replace"
   const ordinary = replace ? items.filter((item) => !pinned(item, options)) : []
@@ -632,7 +641,7 @@ function updateGroup(
     const meta = singleSummary?.meta ? scrubSingleLine(`(${singleSummary.meta})`) : ""
     const summary = singleSummary
       ? [singleSummary.verb, singleSummary.targetLabel && `@${singleSummary.targetLabel}`, singleSummary.subject, singleSummary.error, meta].filter(Boolean).join(" ")
-      : aggregate(ordinary)
+      : aggregate(ordinary, edits) || "Activities"
     const text = `${groupOpen ? "▾" : "▸"} ${scrubSingleLine(summary)}`
     const clipped = truncateWidth(text, Math.max(1, width - 10))
     group.header.content = singleSummary
@@ -721,37 +730,81 @@ function updateGroup(
   }
 }
 
+type WorkspaceCache = {
+  revision: () => number
+  snapshots: ReadonlyMap<string, Map<string, Snapshot>>
+  results: ReadonlyMap<string, Map<string, WorkspaceResult | undefined>>
+  load(sessionID: string, turn: WorkspaceTurn): void
+}
+
 function watchTranscript(
   context: Context, host: Host, sessionID: string, options: PluginOptions, clipboard: ClipboardService,
   interaction: Interaction, registryRevision: () => number, extract: ReturnType<typeof createExtractor>,
   sessionTitle: (id: string) => string | undefined, report: (error: unknown) => void, detailViews: ReturnType<typeof createDetailViews>,
+  workspace: WorkspaceCache,
 ) {
   const { renderer } = context
   const sessionData = context.data.session as typeof context.data.session & { input?: { list(id: string): readonly string[] } }
   const [interactionRevision, bump] = createSignal(0)
   const change = () => bump((value) => value + 1)
   const replace = options.mode === "replace"
+  const projection = createMemo(() => {
+    const messages = sessionData.message.list(sessionID)
+    const pending = sessionData.pending.list(sessionID)
+    const inputIDs = sessionData.input?.list(sessionID) ?? pending.filter((item) => item.type !== "compaction").map((item) => item.id)
+    const session = sessionData.get(sessionID)
+    const revertID = session?.revert?.messageID
+    const verbosity = host.config.session?.verbosity
+    const directory = session?.location.directory
+    if (!replace || !directory || (verbosity && verbosity !== "low")) {
+      return { messages, pending, inputIDs, revertID, verbosity, turns: undefined, byMessage: undefined }
+    }
+    workspace.revision()
+    const excluded = new Set([...inputIDs, ...pending.filter((item) => item.type === "user").map((item) => item.id)])
+    const more = (sessionData.message as { more?: (id: string) => boolean }).more?.(sessionID) ?? false
+    const turns = workspaceTurns(messages, excluded, directory, workspace.snapshots.get(sessionID) ?? new Map(),
+      sessionData.status(sessionID) === "running", revertID, more)
+    return { messages, pending, inputIDs, revertID, verbosity, ...turns }
+  })
+  createEffect(() => {
+    for (const turn of projection().turns?.values() ?? []) {
+      if (turn.closed && !turn.moved && turn.snapshot && (turn.paths.size || (turn.shell && turn.edits.size))) workspace.load(sessionID, turn)
+    }
+  })
   const cards = createMemo(() => {
     try {
       registryRevision()
-      const pending = sessionData.pending.list(sessionID)
+      const data = projection()
       const pendingToolIDs = replace ? new Set((sessionData.permission.list(sessionID) ?? [])
         .flatMap(({ source }) => source?.type === "tool" ? [source.id] : [])) : undefined
       const groups = activityGroups({
-        messages: sessionData.message.list(sessionID), pending, pendingToolIDs,
-        inputIDs: sessionData.input?.list(sessionID) ?? pending.filter((item) => item.type !== "compaction").map((item) => item.id),
-        revertID: sessionData.get(sessionID)?.revert?.messageID,
-        verbosity: host.config.session?.verbosity, turnUsage: Boolean(host.config.debug?.turn_tokens),
+        ...data, pendingToolIDs, turnByMessage: data.byMessage, turnUsage: Boolean(host.config.debug?.turn_tokens),
       })
       const result = new Map<string, CardItem[]>()
+      const groupsByTurn = new Map<string, CardItem[][]>()
+      const edits: EditSummaries = new Map()
       for (const group of groups) {
         const items = group.entries.flatMap((entry) => {
           const item = extract(entry, { sessionTitle })
           return item ? [item] : []
         })
         if (items.length) result.set(group.id, items)
+        if (items.length && group.userID) {
+          const previous = groupsByTurn.get(group.userID)
+          if (previous) previous.push(items)
+          else groupsByTurn.set(group.userID, [items])
+        }
       }
-      return result
+      for (const [userID, items] of groupsByTurn) {
+        const turn = data.turns?.get(userID)
+        const diff = workspace.results.get(sessionID)?.get(userID)
+        if (turn?.closed && !turn.moved && diff) {
+          for (const [item, summary] of supplementWorkspace(turn, diff, items, (item) => Boolean(pinned(item, options)), options.defaultMaxLines)) {
+            edits.set(item, summary)
+          }
+        }
+      }
+      return { groups: result, edits }
     } catch (error) {
       return error instanceof Error ? error : new Error(String(error))
     }
@@ -786,8 +839,9 @@ function watchTranscript(
     renderer.requestRender()
   }
   const reconcile = () => {
-    const groups = cards()
-    if (groups instanceof Error) throw groups
+    const state = cards()
+    if (state instanceof Error) throw state
+    const { groups, edits } = state
     detailViews.syncTheme()
     if (!groups.size && !mounted.size) return
     for (const [id, group] of mounted) {
@@ -818,7 +872,7 @@ function watchTranscript(
           const opening = !isOpen(id)
           const latest = cards()
           if (replace && !(latest instanceof Error)) {
-            const ordinary = latest.get(id)?.filter((item) => !pinned(item, options))
+            const ordinary = latest.groups.get(id)?.filter((item) => !pinned(item, options))
             if (!opening) {
               for (const item of ordinary ?? []) {
                 // An explicit false also overrides the single-item shortcut on reopening.
@@ -852,7 +906,7 @@ function watchTranscript(
           group.theme = context.theme
           group.wrapMode = wrapMode
           group.directory = directory
-          updateGroup(context, clipboard, group, items, width, interaction, isOpen(id), change, options, detailViews, wrapMode)
+          updateGroup(context, clipboard, group, items, width, interaction, isOpen(id), change, options, detailViews, wrapMode, edits)
         }
       }
       if (replace) syncNativeHeader(group, expanded)
@@ -906,6 +960,43 @@ export default Plugin.define({
     const sessionData = context.data.session
     const requestedTitles = new Set<string>()
     let active = true
+    const snapshots = new Map<string, Map<string, Snapshot>>()
+    const results = new Map<string, Map<string, WorkspaceResult | undefined>>()
+    const roots = new Map<string, Promise<string>>()
+    const [workspaceRevision, bumpWorkspace] = createSignal(0)
+    const workspace: WorkspaceCache = {
+      revision: workspaceRevision, snapshots, results,
+      load(sessionID, turn) {
+        let cache = results.get(sessionID)
+        if (!cache) results.set(sessionID, cache = new Map())
+        if (cache.has(turn.userID)) return
+        cache.set(turn.userID, undefined)
+        const target = cache
+        void Promise.resolve().then(async () => {
+          if (!active || results.get(sessionID) !== target) return
+          let pending = roots.get(turn.directory)
+          if (!pending) roots.set(turn.directory, pending = context.client.location.get({ location: { directory: turn.directory } }).then((info) => info.project.directory))
+          const root = await pending
+          if (!active || results.get(sessionID) !== target || !needsWorkspaceDiff(turn, root)) return
+          const files = await context.client.session.diff({ sessionID, from: turn.userID, to: turn.userID })
+          if (active && results.get(sessionID) === target) {
+            target.set(turn.userID, { root, files })
+            bumpWorkspace((value) => value + 1)
+          }
+        }).catch(() => {})
+      },
+    }
+    const cacheSnapshot = ({ sessionID, assistantMessageID, files, snapshot: end }: { sessionID: string; assistantMessageID: string; files?: readonly string[]; snapshot?: string }) => {
+      if (!(files || end)) return
+      let messages = snapshots.get(sessionID)
+      if (!messages) snapshots.set(sessionID, messages = new Map())
+      messages.set(assistantMessageID, { files, end })
+      bumpWorkspace((value) => value + 1)
+    }
+    const stopSnapshots = options.mode === "replace" ? [
+      context.data.on("session.step.ended", ({ data }) => cacheSnapshot(data)),
+      context.data.on("session.step.failed", ({ data }) => cacheSnapshot(data)),
+    ] : []
     const sessionTitle = (id: string) => {
       const session = sessionData.get(id)
       if (!session && !requestedTitles.has(id)) {
@@ -915,7 +1006,11 @@ export default Plugin.define({
       }
       return session?.title
     }
-    const stopDeleted = context.data.on("session.deleted", (event) => sessions.delete(event.data.sessionID))
+    const stopDeleted = context.data.on("session.deleted", ({ data: { sessionID } }) => {
+      sessions.delete(sessionID)
+      snapshots.delete(sessionID)
+      results.delete(sessionID)
+    })
     const unregister = context.ui.slot({
       append: "session.composer.top",
       render: (input) => {
@@ -937,7 +1032,7 @@ export default Plugin.define({
               interaction = { groupOpen: new Map(), itemOverride: new Map(), itemShowAll: new Set() }
               sessions.set(sessionID, interaction)
             }
-            watchTranscript(context, host, sessionID, options, clipboard, interaction, registryRevision, extract, sessionTitle, report, detailViews)
+            watchTranscript(context, host, sessionID, options, clipboard, interaction, registryRevision, extract, sessionTitle, report, detailViews, workspace)
           } catch (error) { report(error) }
         })
         return <Show when={!dismissed() && failure()}>{(error) =>
@@ -950,6 +1045,10 @@ export default Plugin.define({
       unregister()
       detailViews.dispose()
       stopDeleted()
+      stopSnapshots.forEach((stop) => stop())
+      snapshots.clear()
+      results.clear()
+      roots.clear()
       shared.listeners.delete(registered)
       sessions.clear()
       await clipboard.dispose()

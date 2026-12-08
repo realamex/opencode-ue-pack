@@ -22,6 +22,9 @@ export type TranscriptMessage = {
   time?: { created: number; completed?: number }
   description?: string
   metadata?: unknown
+  snapshot?: { start?: string; end?: string; files?: readonly string[] }
+  location?: { directory: string }
+  previous?: unknown
   status?: string
   finish?: string
   error?: { type: string; message: string }
@@ -47,10 +50,13 @@ export type CardItem = {
   mutating?: boolean
   diffStats?: { added: number; removed: number }
   diffs?: readonly { path: string; linkPath?: string; patch: string; added?: number; removed?: number }[]
+  diffFallback?: string
   links?: readonly { label: string; path: string; directory?: boolean }[]
   syntaxPreview?: { filetype: "markdown" | "typescript" } | { path: string; read?: boolean; source?: string }
   counts?: { bucket: string; active: boolean; count: number }[]
 }
+
+export type EditFile = { path: string; added?: number; removed?: number }
 
 export type Extractor = (part: ToolPart, context: { sessionTitle(id: string): string | undefined }) => CardItem | undefined
 export type SpotlightRule = {
