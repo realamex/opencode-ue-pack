@@ -22,7 +22,7 @@ Click the model button in the prompt footer to open a three-section popup (**Fav
 
 ![New tab footer showing the Resume shortcut](docs/assets/new-tab-bar.png)
 
-On a blank new tab (before starting a session), the `[Copy]` button automatically switches to **`[Resume]`**, opening the session picker (`session.list`) in one click so you can jump back into a recent session immediately. Inside an active session, it switches back to `[Copy]`.
+On a blank new tab (before starting a session), the `[Goal]` button automatically switches to **`[Resume]`**, opening the session picker (`session.list`) in one click so you can jump back into a recent session immediately. Inside an active session, it switches back to `[Goal]`, which pre-fills `/goal complete and ready for manual test` on the first line of the prompt without submitting (preserving any existing draft text and attachments).
 
 ### Terminal Mermaid Diagrams (`lovely-mermaid`)
 
@@ -30,7 +30,7 @@ On a blank new tab (before starting a session), the `[Copy]` button automaticall
 
 ## Included Plugins & Features
 
-- **`prompt-toolbar`**: Prompt footer toolbar with `[Models]`, Favorites / Effort / Presets popup, `[Resume]` / `[Copy]`, `[Commands]`, `[SideBar]`, live waiting timer, context-window progress bar, session cost, and top Goal bar (`pause` / `resume` / `clear`).
+- **`prompt-toolbar`**: Prompt footer toolbar with `[Models]`, Favorites / Effort / Presets popup, `[Resume]` / `[Goal]`, `[Commands]`, `[SideBar]`, live waiting timer, context-window progress bar, session cost, and top Goal bar (`pause` / `resume` / `clear`).
 - **`grok-style-activities`**: Grok-style compact tool activity cards replacing or appending to native groups, with inline syntax-highlighted code previews, unified file diffs, turn-level workspace snapshot diff tracking for shell/external edits, clickable file links, session jump links, and built-in adapters for `opencode-session-comm` (`spawn_session` / `ask` / `send` / `answer`).
 - **`lovely-mermaid`**: Terminal ASCII/Unicode Mermaid diagram renderer with horizontal drag-scrolling and `[Copy Diagram]` / `[Copy Source]` buttons, powered by the external [lovely-mermaid](https://github.com/xl0/lovely-mermaid) package (Apache-2.0).
 

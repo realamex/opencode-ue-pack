@@ -22,7 +22,7 @@
 
 ![新分页首页底部栏的 Resume 快捷按钮](docs/assets/new-tab-bar.png)
 
-在空白新分页（尚未进入具体会话）时，工具栏中的 `[Copy]` 会自动切换为 **`[Resume]`**，一键呼出会话列表快速恢复历史会话；进入会话后自动切回 `[Copy]`。
+在空白新分页（尚未进入具体会话）时，工具栏中的 `[Goal]` 会自动切换为 **`[Resume]`**，一键呼出会话列表快速恢复历史会话；进入会话后自动切回 `[Goal]`，一键向输入栏首行预填 `/goal complete and ready for manual test` 且不自动提交（保留已有草稿文本与附件）。
 
 ### 终端 Mermaid 渲染（`lovely-mermaid`）
 
@@ -30,7 +30,7 @@
 
 ## 包含插件与功能一览
 
-- **`prompt-toolbar`**：输入框底部工具栏（`[Models]`、收藏/档位/方案弹窗、`[Resume]`/`[Copy]`、`[Commands]`、`[SideBar]`）、等待响应计时、上下文用量进度条、会话费用统计，以及顶部 Goal 状态条（`pause` / `resume` / `clear`）。
+- **`prompt-toolbar`**：输入框底部工具栏（`[Models]`、收藏/档位/方案弹窗、`[Resume]`/`[Goal]`、`[Commands]`、`[SideBar]`）、等待响应计时、上下文用量进度条、会话费用统计，以及顶部 Goal 状态条（`pause` / `resume` / `clear`）。
 - **`grok-style-activities`**：Grok 风格紧凑工具活动流，支持折叠/展开活动组、语法高亮预览、内联统一 Diff、基于宿主工作区快照的 Shell/外部文件变更按轮补录与净去重、目录链接跳转、会话跳转，并内置 `opencode-session-comm`（`spawn_session` / `ask` / `send` / `answer`）卡片适配。
 - **`lovely-mermaid`**：终端 Mermaid 图表渲染器，支持横向拖拽滚动与 `[Copy Diagram]` / `[Copy Source]` 一键复制，运行时依赖独立的 [lovely-mermaid](https://github.com/xl0/lovely-mermaid)（Apache-2.0）。
 

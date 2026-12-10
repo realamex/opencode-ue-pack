@@ -2,7 +2,7 @@
 
 这篇文档对应 OpenCode **2.4.2+**（兼容 V2.4+ TypeScript TUI）。本插件为独立 TUI 插件，整合了早期的 `local.prompt-models`、`local.goal-bar` 以及内置右侧页脚 `opencode.prompt.footer`，在输入框上下提供四项能力：
 
-1. **快捷按钮与上方浮层菜单**：在页脚左侧展示 `[Models] [<当前模型> · <当前档位> ▾]  [Copy / Resume]`（Home 页显示 `[Resume]`，Session 页显示 `[Copy]`），点击按钮在正上方弹出浮层：上半区为左右双栏（左 `Favorites`、右 `Effort`），下半区为 `Presets` 组合方案列表（一键打包绑定 `plan` / `build` 两套模型与档位），可在一个菜单内连续操作，点外部 / 再点按钮 / 按 `Esc` 才关闭。
+1. **快捷按钮与上方浮层菜单**：在页脚左侧展示 `[Models] [<当前模型> · <当前档位> ▾]  [Goal / Resume]`（Home 页显示 `[Resume]`，Session 页显示 `[Goal]`），点击按钮在正上方弹出浮层：上半区为左右双栏（左 `Favorites`、右 `Effort`），下半区为 `Presets` 组合方案列表（一键打包绑定 `plan` / `build` 两套模型与档位），可在一个菜单内连续操作，点外部 / 再点按钮 / 按 `Esc` 才关闭。
 2. **静默等待状态与实时计时**：仅在会话运行中且对话区尚无可见输出的空窗期，于原生滚动条与 `esc interrupt` 右侧紧贴显示简短状态与实时秒数；一旦出现正文、思考标题、工具调用、重试或压缩提示即自动隐身。
 3. **右侧状态区接管（上下文细线进度条 + `[Commands]` + `[SideBar]`）**：禁用内置 `opencode.prompt.footer` 后，在页脚右侧单行展示后台任务计数、5 字符宽低饱和三色细线进度条 + 上下文用量、会话费用 `$cost`、可点击的 `[Commands]` 按钮，以及最右端的 `[SideBar]` 侧边栏开关按钮。
 4. **顶部自动 Goal 状态栏（子模块 `goal.tsx`）**：当前会话存在原生 `/goal` 时，在**输入框正上方**自动显示一行灰底 Goal 状态与 `[pause]` / `[resume]` / `[clear]` 快捷控制栏，支持点击展开/收起多行详情；无 Goal 时自动隐藏不占空间。
@@ -82,7 +82,7 @@ flowchart TB
   end
   subgraph footer ["prompt.footer（输入框下方一行，gap=2）"]
     direction LR
-    B["before: prompt.footer<br/>[Models] [&lt;当前模型&gt; · &lt;当前档位&gt; ▾]  [Copy / Resume]<br/>(flexShrink=0)"]
+    B["before: prompt.footer<br/>[Models] [&lt;当前模型&gt; · &lt;当前档位&gt; ▾]  [Goal / Resume]<br/>(flexShrink=0)"]
     N["原生 prompt.footer.status<br/>[spinner] esc interrupt / 闲时路径<br/>(flexGrow=1)"]
     W["append: prompt.footer.status<br/>静默等待文案 + 秒数<br/>(flexGrow=1000, 仅静默期渲染)"]
     F["prompt.footer.file<br/>编辑器文件名"]
@@ -102,7 +102,7 @@ flowchart TB
   - `[Models]`：分发原生 `model.list`。
   - **右侧动作按钮（按页面自动区分）**：
     - **Home 页（`!input.sessionID`）**：显示 `[Resume]`，分发原生 `session.list` 打开历史会话列表。
-    - **Session 页（`!!input.sessionID`）**：显示 `[Copy]`，分发原生 `messages.copy` 复制最后一条助手回复或已完成压缩摘要。
+    - **Session 页（`!!input.sessionID`）**：显示 `[Goal]`，向当前会话输入栏预填 `/goal complete and ready for manual test` 而不自动回车提交。输入栏为空时直接写入并将光标留在末尾；已有内容时在首行前插入 `/goal complete and ready for manual test\n`（保留既有文本及 `@file` / `[Pasted ...]` 等 extmarks 附件），光标停在首行末尾；若输入栏已以 `/goal` 开头则仅聚焦输入框不重复插入。
   - **模型与档位合并按钮（`[<当前模型> · <当前档位> ▾]`）**：点击弹出左右双栏浮层（左 `Favorites`、右 `Effort`）。
     - 按钮文案实时显示**当前选中模型名**（与该模型是否已加入收藏无关；目录缺名时回退模型 ID，无当前模型时回退 `Fav`）及**当前生效档位**（如 `low` / `Default`）；当前模型无可用档位时省略档位部分，显示 `[<当前模型> ▾]`；窄屏下优先截断模型名，保留档位与 ` ▾` 箭头。
     - 若因版本升级导致宿主 `local.model` 反射失败或调用异常，左侧替换为红色 `[!Ver Err!]`（点击弹出 `alert` 显示 OpenCode 版本、通道、错误栈与 `[Models]` 替代提示，不静默失败）；此时若当前模型支持档位，旁边保留独立的 `[<当前档位> ▾]` 按钮（仅弹出 `Effort` 单栏），保证 Effort 切换不受影响。
@@ -141,7 +141,7 @@ flowchart TD
   - **不自动关闭的连续操作体验**：
     - 鼠标点击或键盘 `Enter` 选中模型、档位或组合方案后**立即生效且保持菜单打开**；切换模型或方案后右栏 `Effort` 实时刷新为当前模型的档位并高亮当前生效档位。
     - 键盘支持 `↑`/`↓` 在当前区移动、`←`/`→` 切换 `Favorites` / `Effort`、`Tab` 在 `Favorites → Effort → Presets` 间循环（自动跳过空区）、`Enter` 应用当前项、`Esc` 关闭菜单。
-    - 点击弹窗外部区域、再次点击触发按钮、按 `Esc` 或切换路由时关闭菜单，并按 `routeKey` 守卫恢复原焦点（跨路由或打开原生弹窗时不抢焦点）；弹窗打开时直接点 `[Models]` / `[Copy]` / `[Resume]` 会自动关闭浮层并一步触发对应命令。
+    - 点击弹窗外部区域、再次点击触发按钮、按 `Esc` 或切换路由时关闭菜单，并按 `routeKey` 守卫恢复原焦点（跨路由或打开原生弹窗时不抢焦点）；弹窗打开时直接点 `[Models]` / `[Goal]` / `[Resume]` 会自动关闭浮层并一步触发对应动作。
 
 ### 3. 静默等待状态与实时计时
 
@@ -244,7 +244,7 @@ flowchart TD
 | --- | --- | --- |
 | `[Models]` | `model.list` | 打开原生模型列表 |
 | `[Resume]` | `session.list` | 仅 Home 页显示 |
-| `[Copy]` | `messages.copy` | 仅 Session 页显示；复制最后一条助手回复或已完成压缩摘要（不是复制全会话的 `session.copy` 或 `session.copy.id`） |
+| `[Goal]` | 渲染树定位写入 | 仅 Session 页显示；从 `pageButton.parent` 沿父链向上（不到 root）定位唯一的可见多行 `EditBufferRenderable`（需带 `extmarks`，不盲目回退 `currentFocusedRenderable`），通过 `setCursor(0, 0)` + `insertText` 预填 `/goal complete and ready for manual test` 而不提交（禁用 `replaceText`，避免清空 extmarks/附件） |
 | 后台任务计数（`live`） | `session.child.first` | 传入首个活跃 tab 名（`scripts` / `subagents` / `shell`） |
 | `[Commands]` | `command.palette.show` | 打开命令面板，原 `Ctrl+P` 快捷键继续生效 |
 | `[SideBar]` | `session.sidebar.toggle` | 切换侧边栏，仅主会话 `normal` 模式显示 |
@@ -280,7 +280,7 @@ flowchart TD
 ## 五、验收清单
 
 1. `/plugins` 中 `prompt-toolbar` 状态为 `active` 且无报错。
-2. Home 页左下角显示 `[Models] [<当前模型> · <当前档位> ▾]  [Resume]`，点击 `[Resume]` 打开历史会话列表；Session 页显示 `[Models] [<当前模型> · <当前档位> ▾]  [Copy]`，点击 `[Copy]` 复制最后一条助手回复；无 variant 的模型自动省略按钮中的档位段，窄屏优先截断模型名并保留档位与 `▾`。
+2. Home 页左下角显示 `[Models] [<当前模型> · <当前档位> ▾]  [Resume]`，点击 `[Resume]` 打开历史会话列表；Session 页显示 `[Models] [<当前模型> · <当前档位> ▾]  [Goal]`，点击 `[Goal]` 向输入栏预填 `/goal complete and ready for manual test` 且不自动提交（空输入直接写入、已有文本/附件时加在首行并保留 extmarks 与撤销栈、已以 `/goal` 开头时不重复插入）；无 variant 的模型自动省略按钮中的档位段，窄屏优先截断模型名并保留档位与 `▾`。
 3. 点击合并按钮，浮层紧贴按钮正上方弹出（上：左 `Favorites` / 右 `Effort`；下：`Presets` 组合方案列表），顶部有等宽横线与各区居中标题，各区当前生效项以亮黄色 + `●` 标出，仅激活区显示焦点高亮。
 4. 在浮层内用鼠标点击或 `Enter` 选择收藏模型、档位或组合方案后：**菜单不关闭**、宽高不跳动、右栏 `Effort` 实时刷新；点击外部区域、再点触发按钮、按 `Esc` 或切换路由才关闭并恢复焦点。
 5. 选中某套 `Presets` 方案后：当前 agent 立刻切到对应模型与档位，按 `Shift+Tab` 切换 `plan` ↔ `build` 时自动对齐另一模式的模型与档位；手动改单边模型或档位后，`Presets` 区 `●` 消失（退回自定义状态）且不再强行拉回。

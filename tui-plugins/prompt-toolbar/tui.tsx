@@ -1,5 +1,5 @@
 /** @jsxImportSource @opentui/solid */
-import { RGBA, TextAttributes, type Renderable } from "@opentui/core"
+import { InputRenderable, isEditBufferRenderable, RGBA, TextAttributes, type Renderable } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { Plugin } from "@opencode/plugin/tui"
 import { createEffect, createMemo, createSignal, getOwner, Index, onCleanup, Show } from "solid-js"
@@ -120,6 +120,30 @@ function dropdownLabel(name: string, maxWidth: number, effort = "") {
 
 function contains(node: Renderable | undefined, x: number, y: number) {
   return node && !node.isDestroyed && y === node.y && x >= node.x && x < node.x + node.width
+}
+
+function findPromptEditor(anchor: Renderable | undefined) {
+  for (let node = anchor; node?.parent; node = node.parent) {
+    let editor: ReturnType<typeof findEditBuffer>
+    const pending = [node]
+    while (pending.length) {
+      const candidate = pending.pop()!
+      if (candidate.isDestroyed || !candidate.visible) continue
+      const match = findEditBuffer(candidate)
+      if (match) {
+        if (editor) return
+        editor = match
+      }
+      pending.push(...candidate.getChildren())
+    }
+    if (editor) return editor
+  }
+}
+
+function findEditBuffer(node: Renderable) {
+  if (!isEditBufferRenderable(node) || node instanceof InputRenderable || !("extmarks" in node)) return
+  const marks = node.extmarks
+  if (marks && typeof marks === "object") return node
 }
 
 function resolveContextUsage(context: Context, sessionID: string) {
@@ -791,7 +815,7 @@ export default Plugin.define({
       }
 
       const effortName = () => selected()?.variant ?? "Default"
-      const pageLabel = () => input.sessionID ? "[Copy]" : "[Resume]"
+      const pageLabel = () => input.sessionID ? "[Goal]" : "[Resume]"
       const fixedLeftWidth = () => Bun.stringWidth("[Models]") + 1 + footerGap + Bun.stringWidth(pageLabel())
       const leftBudget = () => {
         const width = footerWidth()
@@ -820,7 +844,33 @@ export default Plugin.define({
       })
       onCleanup(() => { if (menu()?.source === source) close(false) })
 
-      const pageAction = () => input.sessionID ? dispatch("messages.copy", "Copy") : dispatch("session.list", "Resume")
+      const pageAction = () => {
+        if (!input.sessionID) return dispatch("session.list", "Resume")
+        if (input.mode !== "normal") return
+        close(false)
+        const editor = findPromptEditor(pageButton)
+        if (!editor) {
+          context.ui.toast.show({ variant: "warning", message: "Could not locate the session prompt for Goal" })
+          return
+        }
+
+        const existing = editor.plainText
+        if (existing.trimStart().startsWith("/goal ") || existing.trim() === "/goal") {
+          editor.focus()
+          return
+        }
+
+        const goal = "/goal complete and ready for manual test"
+        editor.setCursor(0, 0)
+        if (existing.trim().length === 0) {
+          editor.insertText(goal)
+        } else {
+          editor.insertText(`${goal}\n`)
+          editor.setCursor(0, 0)
+          editor.gotoLineEnd()
+        }
+        editor.focus()
+      }
 
       return (
         <box visible={visible()} flexDirection="row" gap={2} flexShrink={0}>
