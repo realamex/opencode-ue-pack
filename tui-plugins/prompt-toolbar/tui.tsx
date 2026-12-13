@@ -860,7 +860,7 @@ export default Plugin.define({
           return
         }
 
-        const goal = "/goal complete and ready for manual test"
+        const goal = "/goal complete and ready for review"
         editor.setCursor(0, 0)
         if (existing.trim().length === 0) {
           editor.insertText(goal)
