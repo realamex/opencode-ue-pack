@@ -2,7 +2,7 @@ import { defaultSubjectFields, genericRule } from "./adapters/generic"
 import { builtinActivity, builtinTool } from "./adapters/builtin"
 import { sessionQA } from "./adapters/session-qa"
 import { sessionSpawn } from "./adapters/session-spawn"
-import { scrubSingleLine } from "./sanitize"
+import { errorText, scrubSingleLine } from "./sanitize"
 import { record, string, type ActivityEntry, type Detail, type Extractor, type PluginOptions } from "./types"
 
 type SharedRegistry = {
@@ -84,19 +84,26 @@ export function createExtractor(options: PluginOptions, shared: SharedRegistry) 
       }
     }
   }
-  return (entry: ActivityEntry, context: Parameters<Extractor>[1]) => {
+  return (entry: ActivityEntry, context: Parameters<Extractor>[1], directory?: string) => {
     if (entry.type !== "tool") return options.mode === "replace" ? builtinActivity(entry, options.defaultMaxLines) : undefined
     const card = registered(entry.part, context)
     if (options.mode === "append") return card
-    const base = builtinTool(entry.part, options.defaultMaxLines)
-    return card ? {
+    const base = builtinTool(entry.part, options.defaultMaxLines, directory)
+    if (!card) return base
+    const displayError = base.error !== errorText(entry.part) ? base.error : undefined
+    const exitLabel = base.exitCode === undefined ? undefined : `exit ${base.exitCode}`
+    return {
       ...card,
+      status: base.status === "error" ? "error" : card.status,
+      error: displayError && card.error && !displayError.includes(card.error) ? `${displayError}: ${card.error}` : displayError ?? card.error,
+      exitCode: base.exitCode,
+      meta: exitLabel && !card.meta?.split(" · ").includes(exitLabel) ? [card.meta, exitLabel].filter(Boolean).join(" · ") : card.meta,
       spotlight: card.spotlight ?? true,
       mutating: base.mutating,
       diffStats: base.diffStats,
       diffs: base.diffs,
       links: base.links,
       counts: base.counts,
-    } : base
+    }
   }
 }

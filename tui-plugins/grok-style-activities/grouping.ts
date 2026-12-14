@@ -63,13 +63,14 @@ export function activityGroups({ messages, pending, inputIDs, revertID, verbosit
     const tokens = message.tokens
     if (turnUsage && tokens && tokens.input + tokens.output + tokens.reasoning + tokens.cache.read + tokens.cache.write > 0) hasTurnUsage = true
     let reasoningOrdinal = 0
+    const concurrent = (message.content ?? []).filter((part) => part.type === "tool").length >= 2
     for (const part of message.content ?? []) {
       if (part.type === "reasoning") {
         const partID = `reasoning:${reasoningOrdinal++}`
         if (part.text.trim()) begin(message.id, partID).entries.push({ type: "reasoning", id: `${message.id}:${partID}`, part, completed: message.time?.completed })
       } else if (part.type === "tool" && part.name.toLowerCase() !== "question") {
         const group = begin(message.id, part.id)
-        if (!pendingToolIDs?.has(part.id)) group.entries.push({ type: "tool", part })
+        if (!pendingToolIDs?.has(part.id)) group.entries.push({ type: "tool", part, concurrent })
       } else if (part.type === "tool" || part.text.trim()) {
         current = undefined
       }

@@ -51,15 +51,15 @@ flowchart LR
   - **单条与全透出特例**：普通步骤仅 1 条且处于**收起态**时，头行直接展示该条单行摘要，点击直达 Level 2（处于**默认展开态**时仍安静停留在 Level 1，不自动跳 Level 2）；普通步骤为 0 条（全透出组）时，根行仅保留右侧 `[Native]` 入口，不显示聚合摘要与折叠箭头。
   - **收起态透明透出（`replace` 模式）**：以下三类条目在 Level 0 收起态下依然直接显示在头行下方：
     1. 重点条目（`session-spawn`、`session-qa`、`cli.json` 规则及外部注册器，默认 `spotlight: true`）；
-    2. 失败调用（`pinErrors: true` 默认开启）：`status === "error"` 的普通工具自动透出；
+    2. 失败调用（`pinErrors: true` 默认开启）：`status === "error"` 的普通工具及全部条目失败的 MCP 批量调用自动透出；`shell` 正常结束但返回非零退出码（`status === "completed"`）保持常规状态，不触发 `pinErrors` 强透出；
     3. 写/执行类可选透出（`pinMutating: false` 默认关闭）：开启后 `shell` / `edit` / `write` / `patch` 透出为单行摘要。
   - **`append` 模式**：仅渲染已注册的重点条目；本轮匹配 `≥ 2` 条时聚合为 1 行（如 `◇ Activities: 1 spawn, 2 qa`），仅 1 条时跳过 Level 0 直接展示。
 
 - **Level 1（单行语义清单）**：
   - 左侧竖线归组、条目间零空行，每条严格占 **1 行**（入参和输出双折叠，按终端剩余列宽安全截断），支持拖选复制。
-  - 统一四段格式：`[状态符] [短动词] [@目标会话 / 清洗后语义] [(轻量元信息)]`。
+  - 统一四段格式：`[状态符] [短动词] [@目标会话 / 清洗后语义] [(轻量元信息)]`；同一条助手消息并发发出 `≥ 2` 个工具调用时，在状态符左侧附带固定 1 列纯 ASCII 并发波次标记（弱化色 `|`，不使用东亚歧义宽字符 `∥`）以区分同轮并发与跨轮串行并避免跨终端列宽错位。
   - **`replace` 展开排序**：严格按原始执行时间序混合排布（不拆分区），收起与展开切换时保持已展开子项状态不丢失、无闪烁。
-  - **视觉高亮**：`+N -M` 变更统计带绿红染色；悬停或展开时整行浅色高亮。
+  - **视觉高亮**：`+N -M` 变更统计带绿红染色，`meta` 中的非零 `exit N` 徽标带局部错误色提示（不整行染红）；悬停或展开时整行浅色高亮。
 
 - **Level 2（单条结构化详情）**：
   - 点击条目后仅在**该行正下方**再缩进一层左竖线展开，其余条目保持 1 行不变。
@@ -80,7 +80,8 @@ flowchart LR
 │ │ to: ses_dd5632…  id: 20261130_213538_102  [Jump]
 │ │ （此处展示剥离协议帧后的干净正文，支持自动换行与复制）
 │ · Edit tui-plugins/grok-style-activities/tui.tsx (+18 -4)
-│ ! Shell $ bun test tui.tsx · exit 1 (12 lines)
+│ |· Batch Read grok-style-activities/tui.tsx, adapters/builtin.ts (2 items)
+│ |· Shell $ bun test tui.tsx (12 lines · exit 1 · 1.8s)
 ```
 
 ### 2. 状态符与亮度层级对照表
@@ -116,15 +117,18 @@ flowchart LR
 | `glob` / `grep` | `Glob` / `Grep` | `tool`（`Running` / `Ran N tools`） | `"pattern" in 短路径` | `N matches` | 路径直接绑定**目标目录**超链接（不误链 pattern） |
 | `webfetch` / `websearch` | `Fetch` / `Search` | `tool` | `url` / `query` | `provider` | 正文展示返回文本（`webfetch` 默认按 Markdown 染色） |
 | `subagent` | `Subagent` | `tool` | `@任务描述`（可跳转会话链接） | `agent` | 回执含目标会话 ID 时激活点击跳转与 `[Jump]` |
-| `shell` | `Shell` | `command`（`Running` / `Ran N commands`） | `$ command` | `bg` 或 `N lines` | `workdir` 放详情顶行；后台运行提示用 `[Native]` 查看实时输出；不解析命令关键词猜改动，其工作区变更由下方快照补录按轮归总 |
+| `shell` | `Shell` | `command`（`Running` / `Ran N commands`） | 始终保留真实 `$ command`（剥离空行、`#` 注释、`set -*` / `shopt`、`export` / 裸 `VAR=...`、纯 `cd` 等无信息前导后，将剩余多行/串联命令以 `; ` 展平为单行自然截断以保留串联痕迹；`heredoc` 仅保留首行命令不压平脚本正文） | `bg` 或 `N lines`；非零退出追加单个局部着色的 `exit N` | `workdir` 放详情顶行；后台运行提示用 `[Native]`；保持 `status` 忠实于原始 `part.state.status`，不把 `completed` + 非零 `exit` 强升为错误态或触发 `pinErrors`，亦不在展示层维护命令白名单；工作区变更由下方快照补录按轮归总 |
+| `skill` | `Skill` | `tool` | `input.id`（回退 `metadata.name`） | — | 正文展示加载的技能内容 |
+| MCP 批量工具（`*_batch_read` / `*_batch_fetch` / `*_batch_grep` / `*_batch_glob` / `*_batch_git`） | `Batch Read` / `Batch Fetch` / `Batch Grep` / `Batch Glob` / `Batch Git` | `batch_read` 归入 `read`（按 `items.length` 计入 `Read N files`；合法 `{ path, chunk }` 单项入参计 `Read 1 file`）；其余归入 `tool` | 从 `input.items`（或 `{ path, chunk }`）按路径去重后提取前 2–3 个短路径 / URL / pattern / 操作名（超额补 `+N`） | `N items`（`{ path, chunk }` 显 `1 item · chunk K`；存在 `ok: false` / `summary.failed > 0` 追加 `M failed`） | 完成态按 `part.state` 做 `WeakMap` 缓存解析结果（严禁渲染热路径重复 `JSON.parse`）；`truncated` 同步探测顶层与 `items[].truncated`；全条目失败升级为错误态；`batch_read` / `batch_grep` / `batch_glob` 仅为展示的去重路径绑定目录超链接；正文展示返回文本 |
 | `edit` / `patch` | `Edit` | `edit`（`Editing` / `Edited N files`） | 逗号分隔短路径 | `+A -D`（绿红） | Level 2 内联单栏 Diff（`≤ 64 KB`）；多文件标题带父目录超链接 |
 | `write` | `Write` | `edit` | 短路径 | `+A -D`（若有） | 不强制走 Diff，优先以写入源码按扩展名启用代码/Markdown 染色预览 |
 | 工作区快照补录（`snapshot` / `session.diff`） | `Changed` | `edit`（按路径去重并入 `Edited N files +A -D`） | 逗号分隔短路径 | `+A -D`（绿红）· `workspace` | 存在未归因 `snapshot.files` 时归总在本轮最后一个活动组末尾展示 1 条；Level 2 内联多文件单栏 Diff（`≤ 64 KB`），标题带父目录超链接 |
-| `execute`（Code Mode） | `Code` | 展开嵌套 `toolCalls` 归入 `read`/`tool` | 工具名列表或代码首行 | `N calls` | 正文列嵌套调用摘要；无嵌套调用展示源码时按 TypeScript 染色 |
+| `execute`（Code Mode） | `Code` | 展开嵌套 `toolCalls` 归入 `read`/`tool` | 工具名列表或代码首行 | `N calls`（无嵌套调用且有输出时显示 `N lines`） | 正文列嵌套调用摘要；无嵌套调用展示源码时按 TypeScript 染色 |
 | 含图片输出的工具 | 沿用原动词 | 沿用原桶 | 沿用原摘要 | 追加 `[N img]` | 正文末尾提示使用 `[Native]` 查看图片 |
 | 其他未匹配工具 | 原工具名 | `tool` | 通用字段提取或前 3 个标量入参 | — | 正文展示输出文本 |
 
-> 短路径统一取最后两级路径片段（如 `grok-style-activities/tui.tsx`）。
+> - 短路径统一取最后两级路径片段（如 `grok-style-activities/tui.tsx`）。
+> - **通用元信息追加**：任意工具完成耗时 `≥ 1.0s`（严格判空 `part.time?.created` 与 `part.time?.completed` 且 `completed >= created`）时在元信息尾部追加耗时（如 `4.8s`）；曾进入 `pendingToolIDs` 权限审批队列的调用默认隐藏耗时（避免将人工审批等待混入工具耗时）；命中 `metadata.truncated === true`（或批量工具缓存解析出的 `truncated` 标记）时追加 `truncated` 徽标。
 
 ### 2. 确定性文本清洗规则（零模型调用）
 1. **结构化字段优先**：
@@ -140,7 +144,7 @@ flowchart LR
   - 文件类工具（`Read` / `Edit` / `Write` / `Changed` / `Rules` 及多文件 Diff 标题）链接至**父目录** `file://<parentDir>/`；目录类工具（`Glob` / `Grep`）直接链接至**目标目录** `file://<dir>/`；
   - 相对路径基于当前会话工作目录解析，末尾始终带 `/`；
   - 平时无下划线，按住 `Cmd` 悬停显示终端原生下划线，`Cmd+点击` 直接用系统文件管理器打开目录且不误触 TUI 展开；
-  - 从摘要末尾倒序匹配短路径片段，避免误链 `Glob`/`Grep` 的匹配模式；已被宽度截断的残缺路径跳过不挂链接。
+  - 从摘要末尾倒序匹配短路径片段，避免误链 `Glob`/`Grep` 的匹配模式；已被宽度截断的残缺路径或超长 URL（超过 OpenTUI 512 UTF-8 字节上限）跳过不挂链接。
 
 ### 4. 工作区快照补录与去重规则（Shell / 外部写入）
 为可靠记录代理通过 `shell`（如 `/usr/bin/patch`、重定向 `>`、脚本生成器等）写入的文件变更，插件不解析命令关键词，也不另起文件系统监听或服务端 Hook，而是直接复用 OpenCode V2 宿主自带的独立影子 Git 快照：
@@ -182,7 +186,7 @@ extractor(toolPart, { sessionTitle(sessionID) }) -> CardItem | undefined
   CardItem 核心字段：
     callID, status, bucket, verb, subject
     可选: targetLabel, meta, details, body, error, jumpTo,
-          defaultDetail, maxLines, spotlight, mutating,
+          defaultDetail, maxLines, spotlight, mutating, concurrent, exitCode,
           diffStats, diffs[], diffFallback, links[], syntaxPreview, counts[]
 ```
 
@@ -238,6 +242,7 @@ extractor(toolPart, { sessionTitle(sessionID) }) -> CardItem | undefined
 5. **内联 Diff、语法染色与联动**：`Edit` / `Patch`（`patch ≤ 64 KB`）在 Level 2 渲染单栏 Diff（多文件带路径头与绿红 `+A -D`），收起上层 Level 0 时组内已展开的 Diff 自动收起；`Read`（去行号壳）/ `Write` / `Code` 与 Markdown 正文（`.md`、`Thought` 完成后、`Spawn`、`Ask`/`Send`/`Answer`、`WebFetch`）在 `≤ 64 KB` 时按源码语法染色（含 Markdown 内嵌代码块），超限或流式生成中回落纯文本，深浅主题均可读；`maxLines: 0` 可真全展开不截断。
 6. **兼容与降级**：`append` 模式下原生折叠组展开时插件容器自动隐藏、收起恢复；`cli.json` 新增规则无需改代码即可生效；模拟宿主适配异常时自动恢复原生视图并显示可点击的 `[!Activities Ver Err!]`。
 7. **工作区快照补录与去重**：通过 Python 生成 diff + `/usr/bin/patch`、Shell 重定向或脚本生成器写入文件时，本轮结束自动拉取一次 `session.diff`，在最后一个活动组末尾展示 1 条 `Changed` 补录条目（支持 Level 2 内联 Diff）并计入聚合头 `Edited N files +A -D`；同轮内 `edit` 与 `shell` 连续修改同一文件时不重复计数；脏工作区（含未提交与已暂存改动）不受污染；后台 Shell 或用户并发编辑不误归因到单条命令；非 Git 目录、`.gitignore` 文件、`> 2 MiB` 未追踪文件及纯只读轮次下零报错且平滑降级。
+8. **批量工具、`skill`、非零退出、截断、耗时与并发波次**：`*_batch_read` 按 `items.length` 归入 `read` 桶、路径去重后渲染摘要与目录链接（且 OSC 8 URL `≤ 512 B`），`*_batch_fetch`/`batch_grep`/`batch_glob`/`batch_git` 展示条目摘要与计数，部分失败显示 `M failed`、全失败触发错误态与 `pinErrors`（解析结果按 `part.state` `WeakMap` 缓存）；`skill` 展示技能名；`shell` 保持原始 `status`（`completed` + 非零退出仅在 `meta` 展示单个局部着色的 `exit N`，不整行标红、不重复显示、不触发 `pinErrors`），多行/串联脚本剥离无信息前导后以 `; ` 展平保留串联痕迹且不压平 `heredoc`；`metadata.truncated` 显示 `truncated` 徽标；未经审批且耗时 `≥ 1.0s` 的工具展示时长（经 `pendingToolIDs` 审批的隐藏耗时）；同消息并发 `≥ 2` 个工具展示纯 ASCII `|` 并发波次标记且无行尾错位。
 
 ### 3. OpenCode V2 宿主适配注记（非规范正文）
 - 当前公开 API 尚未提供消息流内 slot；在 OpenCode V2.4.3+ 中，活动组锚点位于会话上下文的 `anchors`（原内部符号 `qL.anchors`），每个锚点容器（`qoBox`）首子节点为原生折叠摘要行（`Qv`，带固定 3 列左内边距），其后为权限审批卡片（`Sl`）。

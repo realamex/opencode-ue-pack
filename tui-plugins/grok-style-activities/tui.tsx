@@ -20,6 +20,7 @@ import {
 import { Plugin } from "@opencode/plugin/tui"
 import { dirname, isAbsolute, resolve, sep } from "node:path"
 import { createEffect, createMemo, createSignal, getOwner, onCleanup, Show } from "solid-js"
+import { toolTruncated } from "./adapters/builtin"
 import { activityGroups } from "./grouping"
 import { createExtractor, parseOptions, sharedRegistry } from "./registry"
 import { displayBody, scrubSingleLine, truncateWidth } from "./sanitize"
@@ -58,6 +59,7 @@ type DetailView = {
 type CardView = {
   box: BoxRenderable
   row: BoxRenderable
+  wave: TextRenderable
   prefix: TextRenderable
   target: TextRenderable
   suffix: TextRenderable
@@ -231,6 +233,19 @@ function updateDetail(context: Context, detail: DetailView, item: CardItem, widt
 
 type TextDecoration = { start: number; end: number; fg?: RGBA; link?: { url: string } }
 
+function exitDecoration(text: string, meta: string, metaStart: number, exitCode: number | undefined, theme: Context["theme"]): TextDecoration[] {
+  if (exitCode === undefined) return []
+  const label = `exit ${exitCode}`
+  let start = metaStart + 1
+  for (const field of meta.trim().slice(1, -1).split(" · ")) {
+    if (field === label && text.startsWith(label, start)) {
+      return [{ start, end: start + label.length, fg: theme.text.feedback.error.base }]
+    }
+    start += field.length + 3
+  }
+  return []
+}
+
 function colorDiff(text: string, theme: Context["theme"], start: number, links: TextDecoration[] = []): string | StyledText {
   const decorations = [...links]
   const stats = /\+\d+ -\d+(?![\d…])/g
@@ -260,7 +275,8 @@ function directoryLink(path: string, directory: string | undefined, isDirectory?
   const absolute = isAbsolute(path) ? resolve(path) : directory && isAbsolute(directory) ? resolve(directory, path) : undefined
   if (!absolute) return
   const target = isDirectory ? absolute : dirname(absolute)
-  return { url: Bun.pathToFileURL(target.endsWith(sep) ? target : `${target}${sep}`).href }
+  const url = Bun.pathToFileURL(target.endsWith(sep) ? target : `${target}${sep}`).href
+  if (Buffer.byteLength(url) <= 512) return { url }
 }
 
 function subjectLinks(item: CardItem, visible: string, offset: number, directory?: string): TextDecoration[] {
@@ -272,8 +288,8 @@ function subjectLinks(item: CardItem, visible: string, offset: number, directory
   for (const entry of [...item.links].reverse()) {
     const label = scrubSingleLine(entry.label)
     if (!label || end < label.length) continue
-    const start = subject.lastIndexOf(label, end - label.length)
-    if (start < 0) continue
+    const start = entry.start ?? subject.lastIndexOf(label, end - label.length)
+    if (start < 0 || !subject.startsWith(label, start)) continue
     end = start
     if (!visible.startsWith(label, start)) continue
     const link = directoryLink(entry.path, directory, entry.directory)
@@ -490,8 +506,10 @@ function createDetailViews(context: Context) {
 
 function paintRow(context: Context, card: CardView, width: number, replace: boolean, directory?: string) {
   const { item, hovered, expanded } = card
+  card.wave.visible = Boolean(item.concurrent)
+  card.wave.fg = context.theme.text.muted
   card.copy.visible = expanded && Boolean(item.body)
-  const titleWidth = Math.max(0, width - (card.copy.visible ? 7 : 0))
+  const titleWidth = Math.max(0, width - (card.copy.visible ? 7 : 0) - (card.wave.visible ? 1 : 0))
   const status = item.status === "error" ? "!" : item.status === "streaming" ? "◌" : item.status === "running" ? "○" : replace && !item.spotlight ? "·" : "◆"
   const marker = expanded ? "▾" : hovered ? ">" : status
   const target = scrubSingleLine(item.targetLabel ?? "")
@@ -514,7 +532,12 @@ function paintRow(context: Context, card: CardView, width: number, replace: bool
   card.target.visible = Boolean(label)
   const { theme } = context
   const diffStart = replace && item.diffStats && keepMeta && suffix.endsWith(metaLabel) ? suffix.length - metaLabel.length : suffix.length
-  card.suffix.content = replace ? colorDiff(suffix, theme, diffStart, subjectLinks(item, summaryText, suffixLead.length, directory)) : suffix
+  const linkText = summaryText !== summary && summaryText.endsWith("…") ? summaryText.slice(0, -1) : summaryText
+  const decorations = replace ? subjectLinks(item, linkText, suffixLead.length, directory) : []
+  if (keepMeta && suffix.endsWith(metaLabel)) {
+    decorations.push(...exitDecoration(suffix, `(${meta})`, suffix.length - meta.length - 2, item.exitCode, theme))
+  }
+  card.suffix.content = colorDiff(suffix, theme, diffStart, decorations)
   const { base, muted } = theme.text
   card.copy.fg = card.copyHovered ? base : muted
   const mix = (base: number, muted: number) => 0.55 * base + 0.45 * muted
@@ -645,7 +668,8 @@ function updateGroup(
     const text = `${groupOpen ? "▾" : "▸"} ${scrubSingleLine(summary)}`
     const clipped = truncateWidth(text, Math.max(1, width - 10))
     group.header.content = singleSummary
-      ? singleSummary.diffStats && meta ? colorDiff(clipped, context.theme, text.length - meta.length) : clipped
+      ? colorDiff(clipped, context.theme, singleSummary.diffStats && meta ? text.length - meta.length : clipped.length,
+        exitDecoration(clipped, meta, text.length - meta.length, singleSummary.exitCode, context.theme))
       : colorDiff(clipped, context.theme, 0)
   } else if (multiple) {
     const counts = new Map<string, number>()
@@ -672,11 +696,12 @@ function updateGroup(
       const segment = (flexGrow = 0) => new TextRenderable(context.renderer, {
         content: "", height: 1, flexGrow, flexShrink: 0, wrapMode: "none", selectable: true,
       })
+      const wave = new TextRenderable(context.renderer, { content: "|", width: 1, height: 1, flexShrink: 0, wrapMode: "none", selectable: true })
       const prefix = segment()
       const target = segment()
       const suffix = segment(1)
       const copy = new TextRenderable(context.renderer, { content: " [Copy]", height: 1, flexShrink: 0, wrapMode: "none", selectable: false })
-      const created: CardView = { box, row, prefix, target, suffix, copy, item, hovered: false, targetHovered: false, copyHovered: false, expanded: false }
+      const created: CardView = { box, row, wave, prefix, target, suffix, copy, item, hovered: false, targetHovered: false, copyHovered: false, expanded: false }
       const repaint = () => paintRow(context, created, Math.max(1, (group.width ?? width) - 5), replace, group.directory)
       const toggle = () => {
         if (!replace && created.item.status === "streaming") return
@@ -687,6 +712,7 @@ function updateGroup(
         created.hovered = hovered
         repaint()
       }
+      bindClick(context, wave, toggle, hover)
       bindClick(context, prefix, toggle, hover)
       bindClick(context, suffix, toggle, hover)
       bindClick(context, target, () => jumpToSession(context, created.item.jumpTo), (hovered) => {
@@ -699,6 +725,7 @@ function updateGroup(
         created.copyHovered = hovered
         hover(hovered)
       })
+      row.add(wave)
       row.add(prefix)
       row.add(target)
       row.add(suffix)
@@ -741,7 +768,7 @@ function watchTranscript(
   context: Context, host: Host, sessionID: string, options: PluginOptions, clipboard: ClipboardService,
   interaction: Interaction, registryRevision: () => number, extract: ReturnType<typeof createExtractor>,
   sessionTitle: (id: string) => string | undefined, report: (error: unknown) => void, detailViews: ReturnType<typeof createDetailViews>,
-  workspace: WorkspaceCache,
+  workspace: WorkspaceCache, permissionWaitedToolIDs: Set<string>,
 ) {
   const { renderer } = context
   const sessionData = context.data.session as typeof context.data.session & { input?: { list(id: string): readonly string[] } }
@@ -757,14 +784,14 @@ function watchTranscript(
     const verbosity = host.config.session?.verbosity
     const directory = session?.location.directory
     if (!replace || !directory || (verbosity && verbosity !== "low")) {
-      return { messages, pending, inputIDs, revertID, verbosity, turns: undefined, byMessage: undefined }
+      return { messages, pending, inputIDs, revertID, verbosity, directory, turns: undefined, byMessage: undefined }
     }
     workspace.revision()
     const excluded = new Set([...inputIDs, ...pending.filter((item) => item.type === "user").map((item) => item.id)])
     const more = (sessionData.message as { more?: (id: string) => boolean }).more?.(sessionID) ?? false
     const turns = workspaceTurns(messages, excluded, directory, workspace.snapshots.get(sessionID) ?? new Map(),
       sessionData.status(sessionID) === "running", revertID, more)
-    return { messages, pending, inputIDs, revertID, verbosity, ...turns }
+    return { messages, pending, inputIDs, revertID, verbosity, directory, ...turns }
   })
   createEffect(() => {
     for (const turn of projection().turns?.values() ?? []) {
@@ -775,18 +802,27 @@ function watchTranscript(
     try {
       registryRevision()
       const data = projection()
-      const pendingToolIDs = replace ? new Set((sessionData.permission.list(sessionID) ?? [])
-        .flatMap(({ source }) => source?.type === "tool" ? [source.id] : [])) : undefined
+      const pendingToolIDs = new Set((sessionData.permission.list(sessionID) ?? [])
+        .flatMap(({ source }) => source?.type === "tool" ? [source.id] : []))
+      for (const id of pendingToolIDs) permissionWaitedToolIDs.add(id)
       const groups = activityGroups({
-        ...data, pendingToolIDs, turnByMessage: data.byMessage, turnUsage: Boolean(host.config.debug?.turn_tokens),
+        ...data, pendingToolIDs: replace ? pendingToolIDs : undefined, turnByMessage: data.byMessage, turnUsage: Boolean(host.config.debug?.turn_tokens),
       })
       const result = new Map<string, CardItem[]>()
       const groupsByTurn = new Map<string, CardItem[][]>()
       const edits: EditSummaries = new Map()
       for (const group of groups) {
         const items = group.entries.flatMap((entry) => {
-          const item = extract(entry, { sessionTitle })
-          return item ? [item] : []
+          const item = extract(entry, { sessionTitle }, data.directory)
+          if (!item) return []
+          if (entry.type !== "tool") return [item]
+          const { part } = entry
+          const { created, completed } = part.time ?? {}
+          const elapsed = typeof created === "number" && typeof completed === "number" ? completed - created : undefined
+          const duration = !permissionWaitedToolIDs.has(part.id) && elapsed !== undefined && Number.isFinite(elapsed) && elapsed >= 1000
+            ? `${(elapsed / 1000).toFixed(1)}s` : undefined
+          const meta = [item.meta, toolTruncated(part) && "truncated", duration].filter(Boolean).join(" · ") || undefined
+          return [{ ...item, concurrent: entry.concurrent, meta }]
         })
         if (items.length) result.set(group.id, items)
         if (items.length && group.userID) {
@@ -1006,10 +1042,20 @@ export default Plugin.define({
       }
       return session?.title
     }
+    const approvalHistory = new Map<string, Set<string>>()
+    const permissionWaitedTools = (sessionID: string) => {
+      let ids = approvalHistory.get(sessionID)
+      if (!ids) approvalHistory.set(sessionID, ids = new Set())
+      return ids
+    }
+    const stopPermission = context.data.on("permission.asked", ({ data: { sessionID, source } }) => {
+      if (source?.type === "tool") permissionWaitedTools(sessionID).add(source.id)
+    })
     const stopDeleted = context.data.on("session.deleted", ({ data: { sessionID } }) => {
       sessions.delete(sessionID)
       snapshots.delete(sessionID)
       results.delete(sessionID)
+      approvalHistory.delete(sessionID)
     })
     const unregister = context.ui.slot({
       append: "session.composer.top",
@@ -1032,7 +1078,7 @@ export default Plugin.define({
               interaction = { groupOpen: new Map(), itemOverride: new Map(), itemShowAll: new Set() }
               sessions.set(sessionID, interaction)
             }
-            watchTranscript(context, host, sessionID, options, clipboard, interaction, registryRevision, extract, sessionTitle, report, detailViews, workspace)
+            watchTranscript(context, host, sessionID, options, clipboard, interaction, registryRevision, extract, sessionTitle, report, detailViews, workspace, permissionWaitedTools(sessionID))
           } catch (error) { report(error) }
         })
         return <Show when={!dismissed() && failure()}>{(error) =>
@@ -1045,6 +1091,8 @@ export default Plugin.define({
       unregister()
       detailViews.dispose()
       stopDeleted()
+      stopPermission()
+      approvalHistory.clear()
       stopSnapshots.forEach((stop) => stop())
       snapshots.clear()
       results.clear()

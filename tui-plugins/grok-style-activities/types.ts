@@ -5,13 +5,14 @@ export type ToolPart = {
   type: "tool"
   id: string
   name: string
+  time?: { created?: number; completed?: number }
   state: { status: Status; input: unknown; content?: readonly unknown[]; error?: unknown; metadata?: unknown }
 }
 
 type ReasoningPart = { type: "reasoning"; text: string; time?: { created: number; completed?: number } }
 
 export type ActivityEntry =
-  | { type: "tool"; part: ToolPart }
+  | { type: "tool"; part: ToolPart; concurrent?: boolean }
   | { type: "reasoning"; id: string; part: ReasoningPart; completed?: number }
   | { type: "instruction"; id: string; paths: string[] }
 
@@ -33,6 +34,7 @@ export type TranscriptMessage = {
 }
 
 export type CardItem = {
+  concurrent?: boolean
   callID: string
   status: Status
   bucket: string
@@ -40,6 +42,7 @@ export type CardItem = {
   targetLabel?: string
   subject: string
   meta?: string
+  exitCode?: number
   details?: string
   body?: string
   error?: string
@@ -51,7 +54,7 @@ export type CardItem = {
   diffStats?: { added: number; removed: number }
   diffs?: readonly { path: string; linkPath?: string; patch: string; added?: number; removed?: number }[]
   diffFallback?: string
-  links?: readonly { label: string; path: string; directory?: boolean }[]
+  links?: readonly { label: string; path: string; directory?: boolean; start?: number }[]
   syntaxPreview?: { filetype: "markdown" | "typescript" } | { path: string; read?: boolean; source?: string }
   counts?: { bucket: string; active: boolean; count: number }[]
 }
