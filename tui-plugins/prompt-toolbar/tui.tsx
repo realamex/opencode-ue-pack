@@ -31,12 +31,14 @@ type LocalContext = {
   model: LocalModel
   agent?: LocalAgent
 }
-type MenuKind = "favorite" | "effort" | "preset"
-type TriggerKind = "favorite" | "effort"
+type TriggerKind = "favorite" | "effort" | "spell"
+type MenuKind = TriggerKind | "preset"
+type Spell = { label: string; text: string }
 type MenuItem = { label: string; current: boolean; choose(): void }
 type MenuSource = {
   anchor(kind: TriggerKind): Renderable | undefined
   items(kind: MenuKind): MenuItem[]
+  showPresets(): boolean
   availableEfforts(): readonly (readonly string[])[]
   dispatchAt(x: number, y: number): void
 }
@@ -103,6 +105,17 @@ function parsePresets(raw: unknown): Preset[] {
     result.push({ id, label, agents })
   }
   return result
+}
+
+function parseSpells(raw: unknown): Spell[] {
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((item: unknown) => {
+    const record = item && typeof item === "object" ? item as Record<string, unknown> : undefined
+    const text = typeof item === "string" ? item : record?.text
+    if (typeof text !== "string" || !text.trim()) return []
+    const label = typeof record?.label === "string" ? record.label.trim() : ""
+    return [{ label: (label || text).replace(/[\r\n]+/g, " "), text }]
+  })
 }
 
 function dropdownLabel(name: string, maxWidth: number, effort = "") {
@@ -369,6 +382,11 @@ export default Plugin.define({
   id: "prompt-toolbar",
   setup(context) {
     const presets = parsePresets(context.options?.presets)
+    const spells = parseSpells(context.options?.spells)
+    const showPresets = context.options?.showPresets !== false
+    const showSpells = context.options?.showSpells !== false
+    const customSpellLabel = context.options?.spellLabel
+    const spellLabel = `[${(typeof customSpellLabel === "string" && customSpellLabel.trim().replace(/[\r\n]+/g, " ")) || "Spell"}]`
     const presetById = new Map(presets.map((preset) => [preset.id, preset]))
     const [presetStore, updatePresetStore] = context.storage.store<PresetStore>("presets", {
       initial: { lastPresetId: null, bySession: {}, order: [] },
@@ -788,9 +806,29 @@ export default Plugin.define({
 
       const source: MenuSource = {
         anchor: (kind) => anchors[kind],
+        showPresets: () => showPresets && !isChildSession(),
         items: (kind) => {
           if (kind === "favorite") return favorites()
           if (kind === "preset") return presetItems()
+          if (kind === "spell") return spells.map(({ label, text }) => ({
+            label,
+            current: false,
+            choose() {
+              const editor = findPromptEditor(anchors.spell)
+              close(!editor)
+              if (!editor) {
+                context.ui.toast.show({ variant: "warning", message: "Could not locate the prompt for Spell" })
+                return
+              }
+              if (editor.hasSelection()) {
+                const { row, col } = editor.logicalCursor
+                editor.setCursor(row, col)
+              }
+              const before = editor.getTextRange(0, editor.cursorOffset)
+              editor.insertText(/\S$/u.test(before) ? ` ${text}` : text)
+              editor.focus()
+            },
+          }))
           return variants().length ? [undefined, ...variants()].map((variant) => ({
             label: variant ?? "Default",
             current: selected()?.variant === variant,
@@ -807,7 +845,9 @@ export default Plugin.define({
             .map((model) => model.variants.map((variant) => variant.id))]
         },
         dispatchAt(x, y) {
-          if (contains(modelsButton, x, y)) dispatch("model.list", "Models")
+          const trigger = (["favorite", "effort", "spell"] as const).find((kind) => contains(anchors[kind], x, y))
+          if (trigger) toggle(trigger, source)
+          else if (contains(modelsButton, x, y)) dispatch("model.list", "Models")
           else if (contains(pageButton, x, y)) pageAction()
           else if (contains(commandsButton, x, y)) dispatch("command.palette.show", "Commands")
           else if (contains(sidebarButton, x, y)) dispatch("session.sidebar.toggle", "SideBar")
@@ -816,7 +856,8 @@ export default Plugin.define({
 
       const effortName = () => selected()?.variant ?? "Default"
       const pageLabel = () => input.sessionID ? "[Goal]" : "[Resume]"
-      const fixedLeftWidth = () => Bun.stringWidth("[Models]") + 1 + footerGap + Bun.stringWidth(pageLabel())
+      const fixedLeftWidth = () => Bun.stringWidth("[Models]") + 1 + footerGap + Bun.stringWidth(pageLabel()) +
+        (showSpells ? footerGap + Bun.stringWidth(spellLabel) : 0)
       const leftBudget = () => {
         const width = footerWidth()
         if (width === undefined || !showSidebar(input)) return Infinity
@@ -840,7 +881,8 @@ export default Plugin.define({
       createEffect(() => {
         const open = menu()
         if (open?.source !== source) return
-        if (!visible() || (open.kind === "favorite" ? failure() !== undefined : !variants().length)) close()
+        if (!visible() || (open.kind === "favorite" && failure() !== undefined) ||
+            (open.kind === "effort" && !variants().length)) close()
       })
       onCleanup(() => { if (menu()?.source === source) close(false) })
 
@@ -896,6 +938,10 @@ export default Plugin.define({
           </box>
           <Button context={context} label={pageLabel()}
             anchor={(value) => { pageButton = value }} click={pageAction} />
+          <Show when={showSpells}>
+            <Button context={context} label={spellLabel} anchor={(value) => { anchors.spell = value }}
+              click={() => toggle("spell", source)} />
+          </Show>
         </box>
       )
     }
@@ -904,14 +950,22 @@ export default Plugin.define({
       const theme = () => context.theme.surface("dialog")
       const source = props.open.source
       const dual = props.open.kind === "favorite"
+      const singleKind = props.open.kind === "spell" ? "spell" : "effort"
       const favorites = createMemo(() => dual ? source.items("favorite") : [])
-      const efforts = createMemo(() => source.items("effort"))
-      const presetList = createMemo(() => dual ? source.items("preset") : [])
-      const hasPresets = () => presetList().length > 0
+      const singleItems = createMemo(() => source.items(singleKind))
+      const showPresetSection = () => dual && source.showPresets()
+      const presetList = createMemo(() => showPresetSection() ? source.items("preset") : [])
+      const hasPresetItems = () => presetList().length > 0
+      const emptyLabels: Record<MenuKind, string> = {
+        favorite: " No favorites configured",
+        effort: " No variants available",
+        preset: " No presets configured",
+        spell: " No spells configured",
+      }
       const currentIndex = (items: MenuItem[]) => Math.max(0, items.findIndex((item) => item.current))
-      const [active, setActive] = createSignal<MenuKind>(dual && (favorites().length || !efforts().length) ? "favorite" : "effort")
+      const [active, setActive] = createSignal<MenuKind>(dual && (favorites().length || !singleItems().length) ? "favorite" : singleKind)
       const [favoriteCursor, setFavoriteCursor] = createSignal(currentIndex(favorites()))
-      const [effortCursor, setEffortCursor] = createSignal(currentIndex(efforts()))
+      const [singleCursor, setSingleCursor] = createSignal(currentIndex(singleItems()))
       const [presetCursor, setPresetCursor] = createSignal(currentIndex(presetList()))
       const [frame, setFrame] = createSignal({
         left: 0,
@@ -928,15 +982,16 @@ export default Plugin.define({
       const effortGroups = dual ? source.availableEfforts() : []
       let rowLimit = Math.max(1, ...effortGroups.map((group) => group.length + 1))
       let favoriteWidth = 19
-      let effortWidth = Math.max(14, ...effortGroups.flatMap((group) => group.map(itemWidth)))
-      let presetWidth = Math.max(19, ...presetList().map((item) => itemWidth(item.label)))
+      let effortWidth = Math.max(singleKind === "spell" ? Bun.stringWidth(emptyLabels.spell) : 14,
+        ...effortGroups.flatMap((group) => group.map(itemWidth)))
+      let presetWidth = Math.max(Bun.stringWidth(emptyLabels.preset), ...presetList().map((item) => itemWidth(item.label)))
 
       const layout = () => {
         const anchor = source.anchor(props.open.kind)
         if (!shield || !anchor || anchor.isDestroyed) return
         const x = anchor.x - shield.x
         const y = anchor.y - shield.y
-        const presetRows = hasPresets() ? Math.min(presetList().length, 6) : 0
+        const presetRows = showPresetSection() ? Math.min(Math.max(1, presetList().length), 6, Math.max(1, y - 8)) : 0
         const presetSectionHeight = presetRows > 0 ? presetRows + 3 : 0 // Title row + bordered preset rows.
         const chromeHeight = 4 + presetSectionHeight // Top rule, title row, top box borders + preset block.
         const count = Math.min(rowLimit, 10, Math.max(1, y - chromeHeight))
@@ -965,46 +1020,46 @@ export default Plugin.define({
       }
 
       createEffect(() => {
-        rowLimit = Math.max(rowLimit, favorites().length, efforts().length)
+        rowLimit = Math.max(rowLimit, favorites().length, singleItems().length)
         favoriteWidth = Math.max(favoriteWidth, ...favorites().map((item) => itemWidth(item.label)))
-        effortWidth = Math.max(effortWidth, ...efforts().map((item) => itemWidth(item.label)))
+        effortWidth = Math.max(effortWidth, ...singleItems().map((item) => itemWidth(item.label)))
         presetWidth = Math.max(presetWidth, ...presetList().map((item) => itemWidth(item.label)))
         setFavoriteCursor((index) => Math.min(index, Math.max(0, favorites().length - 1)))
         setPresetCursor((index) => Math.min(index, Math.max(0, presetList().length - 1)))
         layout()
       })
       createEffect(() => {
-        const items = efforts()
-        setEffortCursor(currentIndex(items))
+        const items = singleItems()
+        setSingleCursor(currentIndex(items))
         if (dual && !items.length && active() === "effort") setActive("favorite")
       })
       createEffect(() => {
         const items = presetList()
-        if (!items.length && active() === "preset") setActive(dual ? "favorite" : "effort")
+        if (!items.length && active() === "preset") setActive(dual ? "favorite" : singleKind)
       })
       // Recheck when Yoga finishes a layout (resize, sidebar or tabs moving the composer).
       const updateLayout = () => layout()
       context.renderer.on("frame", updateLayout)
       onCleanup(() => context.renderer.off("frame", updateLayout))
 
-      const itemsOf = (kind: MenuKind) => kind === "favorite" ? favorites() : kind === "preset" ? presetList() : efforts()
+      const itemsOf = (kind: MenuKind) => kind === "favorite" ? favorites() : kind === "preset" ? presetList() : singleItems()
       const move = (delta: number) => {
         const kind = active()
         const length = itemsOf(kind).length
         if (!length) return
-        const setter = kind === "favorite" ? setFavoriteCursor : kind === "preset" ? setPresetCursor : setEffortCursor
+        const setter = kind === "favorite" ? setFavoriteCursor : kind === "preset" ? setPresetCursor : setSingleCursor
         setter((value) => (value + delta + length) % length)
       }
       const focusColumn = (kind: MenuKind) => {
         if (kind === "favorite") { if (dual) setActive("favorite") }
-        else if (kind === "preset") { if (hasPresets()) setActive("preset") }
-        else if (efforts().length > 0) setActive("effort")
+        else if (kind === "preset") { if (hasPresetItems()) setActive("preset") }
+        else if (kind === singleKind && singleItems().length > 0) setActive(singleKind)
       }
       const cycleSection = () => {
         const order: MenuKind[] = []
         if (dual) order.push("favorite")
-        if (efforts().length > 0) order.push("effort")
-        if (hasPresets()) order.push("preset")
+        if (singleItems().length > 0) order.push(singleKind)
+        if (hasPresetItems()) order.push("preset")
         if (order.length <= 1) return
         const index = order.indexOf(active())
         setActive(order[(index + 1) % order.length])
@@ -1020,7 +1075,7 @@ export default Plugin.define({
           { bind: "tab", run: () => cycleSection() },
           { bind: "enter", run: () => {
             const kind = active()
-            const cursor = kind === "favorite" ? favoriteCursor() : kind === "preset" ? presetCursor() : effortCursor()
+            const cursor = kind === "favorite" ? favoriteCursor() : kind === "preset" ? presetCursor() : singleCursor()
             itemsOf(kind)[cursor]?.choose()
           } },
           { bind: "escape", run: () => close() },
@@ -1042,7 +1097,7 @@ export default Plugin.define({
             borderColor={props.rightBorder ? theme().border.base : undefined}>
             <Show when={props.items.length > 0} fallback={
               <text selectable={false} wrapMode="none" truncate fg={theme().text.muted}>
-                {props.kind === "favorite" ? " No favorites configured" : " No variants available"}
+                {emptyLabels[props.kind]}
               </text>
             }>
               <Index each={props.items.slice(start(), start() + props.count)}>
@@ -1096,14 +1151,16 @@ export default Plugin.define({
                 <Show when={dual}>
                   <text width={frame().favoriteWidth} selectable={false} wrapMode="none" truncate textAlign="center" fg={theme().text.muted}>Favorites</text>
                 </Show>
-                <text width={frame().effortWidth} selectable={false} wrapMode="none" truncate textAlign="center" fg={theme().text.muted}>Effort</text>
+                <text width={frame().effortWidth} selectable={false} wrapMode="none" truncate textAlign="center" fg={theme().text.muted}>
+                  {singleKind === "spell" ? "Spells" : "Effort"}
+                </text>
               </box>
               <box flexDirection="row" height={frame().count + 2} border borderColor={theme().border.base}>
                 <Show when={dual}>
                   <Column kind="favorite" items={favorites()} cursor={favoriteCursor()} setCursor={setFavoriteCursor}
                     count={frame().count} width={frame().favoriteWidth} rightBorder />
                 </Show>
-                <Column kind="effort" items={efforts()} cursor={effortCursor()} setCursor={setEffortCursor}
+                <Column kind={singleKind} items={singleItems()} cursor={singleCursor()} setCursor={setSingleCursor}
                   count={frame().count} width={frame().effortWidth} />
               </box>
               <Show when={dual && frame().presetCount > 0}>
@@ -1132,7 +1189,7 @@ export default Plugin.define({
         if (open && open.routeKey !== routeKey()) close(false)
       })
       onCleanup(() => close(false))
-      return <Show when={menu()}>{(open) => <Overlay open={open()} />}</Show>
+      return <Show when={menu()} keyed>{(open) => <Overlay open={open} />}</Show>
     } })
     const shared = globalThis as typeof globalThis & { [toolbarKey]?: { setSessionPreset: typeof setSessionPreset } }
     const toolbar = { setSessionPreset }

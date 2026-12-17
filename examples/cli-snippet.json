@@ -3,6 +3,9 @@
     {
       "package": "./tui-plugins/prompt-toolbar",
       "options": {
+        "showPresets": true,
+        "showSpells": true,
+        "spellLabel": "Spell",
         "presets": [
           {
             "id": "general",
@@ -15,6 +18,13 @@
               "providerID": "openai",
               "modelID": "gpt-5"
             }
+          }
+        ],
+        "spells": [
+          "Explain the plan before making changes",
+          {
+            "label": "Short Label",
+            "text": "Full prompt text to insert at cursor"
           }
         ]
       }
